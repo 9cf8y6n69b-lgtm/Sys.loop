@@ -62,6 +62,12 @@ function findChannel(guild, s) {
   const m = /^<#(\d{15,20})>$|^(\d{15,20})$/.exec(s || '');
   return m ? guild.channels.cache.get(m[1] || m[2]) || null : null;
 }
+// لأوامر التجهيز: منشن أو ايدي أو اسم الروم، ولو ما كتبت شي ياخذ الافتراضي
+function pickChannel(guild, args, fallback = null) {
+  const s = args.join(' ').trim(); if (!s) return fallback;
+  const n = s.replace(/^#/, '').toLowerCase();
+  return findChannel(guild, args[0]) || guild.channels.cache.find(c => c.name.toLowerCase() === n) || null;
+}
 function parseDuration(s) {
   // 10 = عشر دقايق ، وتقبل 10m / 10M / 10د / 2س / 1يوم
   const m = /^(\d+)\s*(s|m|h|d|w|ث|د|دقيقة|دقيقه|س|ساعة|ساعه|ي|يوم)?$/i.exec(s || '');
@@ -104,7 +110,7 @@ async function applyOverwrite(guild, role, perms, skip = []) {
     await sleep(250);
   }
 }
-module.exports = { UserError, v2, eph, card, btn, row, asset, emo, loadEmojis, ok, fail, react, icon, send, usage, idOf, getMember, findRole, findChannel,
+module.exports = { UserError, v2, eph, card, btn, row, asset, emo, loadEmojis, ok, fail, react, icon, send, usage, idOf, getMember, findRole, findChannel, pickChannel,
   parseDuration, fmtDur, checkHierarchy, checkRole, dm, log, isHigh, sleep, applyOverwrite, owners, OWNER_ID };
 // صورة (من ملف داخلي او رابط) تنرسل كمرفق عادي بدون ايمبيد
 const { AttachmentBuilder: _AB } = require('discord.js');

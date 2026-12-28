@@ -39,8 +39,7 @@ async function exec(client, cmd, msg, args, g) {
     if (LOGGED.includes(cmd.category)) client.emit('cmdUsed', { guild: msg.guild, user: msg.author, cmd: cmd.name, channel: msg.channel, args: args.join(' ') });
     if (!r?.silent) await ok(msg);
   } catch (e) {
-    if (e instanceof UserError) await fail(msg, e.message.startsWith('الأمر ناقص')
-      ? `ناقص شي، اكتب كذا:\n\`${require('./modules/help').exampleOf(cmd, g)}\`` : e.message, 12);
+    if (e instanceof UserError) await fail(msg, e.message, 15);
     else { console.error(e); await fail(msg, 'صار خطأ غير متوقع.'); }
   }
 }

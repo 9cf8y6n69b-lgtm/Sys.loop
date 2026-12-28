@@ -16,7 +16,7 @@ const META = {
   setstreak: ['settings', 'روم الستريك', [Ch('channel', 'الروم (فاضي = إيقاف)')], o => [o.channel ? mt.channel(o.channel) : 'off']],
   staffroles: ['settings', 'رتب الإدارة', []],
   setbrand: ['settings', 'هوية البوت', []],
-  setvoice: ['settings', 'الرومات المؤقتة', [Ch('creator', 'روم الإنشاء الصوتي', true), Ch('panel', 'روم اللوحة')]],
+  setvoice: ['settings', 'الرومات المؤقتة', [Ch('creator', 'روم الإنشاء الصوتي (فاضي = ينشئ كل شي)'), Ch('panel', 'روم اللوحة')]],
   // الإدارة
   ban: ['admin', 'حظر', [U('user', 'العضو'), reason]],
   unban: ['admin', 'فك الحظر', [S('id', 'ايدي العضو'), reason]],
@@ -62,7 +62,7 @@ const META = {
   blacklist: ['jail', 'بلاك ليست', [U('user', 'العضو'), reason]],
   unblacklist: ['jail', 'فك البلاك ليست', [U('user', 'العضو')]],
   blexempt: ['jail', 'إعفاء من البلاك ليست', [U('user', 'العضو', false), Ro('role', 'الرتبة', false)]],
-  setprison: ['jail', 'تجهيز السجن', [Ch('channel', 'الروم الصوتي للسجن', true)]],
+  setprison: ['jail', 'تجهيز السجن', [Ch('channel', 'الروم الصوتي للسجن (فاضي = ينشئه)')]],
   prison: ['jail', 'سجن', [U('user', 'العضو'), S('duration', 'المدة مثل 30m أو 2h'), reason]],
   unprison: ['jail', 'فك السجن', [U('user', 'العضو')]],
   prisoners: ['jail', 'المسجونين', []],

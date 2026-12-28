@@ -600,6 +600,7 @@ function panelPayload(guild) {
     menu('v:panel:look', 'تغيير شكل الروم', LOOK[1]),
     menu('v:panel:access', 'التحكم بالوصول للروم', ACCESS[1]),
     menu('v:panel:chat', 'إدارة شات الروم', CHATM[1]),
+    new ActionRowBuilder().addComponents(new (require('discord.js').ButtonBuilder)().setCustomId('rp:new').setLabel('إبلاغ عن تخريب').setStyle(4)),
   );
   return ui.msg(c);
 }
@@ -628,6 +629,8 @@ async function onVoice(oldS, newS) {
   const guild = newS.guild, g = db.guild(guild.id), v = g.voice;
   if (newS.channelId && newS.channelId === v.creator && oldS.channelId !== newS.channelId) {
     const m = newS.member;
+    const ban = v.bans?.[m.id];
+    if (ban && (!ban.until || ban.until > Date.now())) return m.voice.disconnect().catch(() => {});
     const last = cooldown.get(m.id) || 0;
     if (Date.now() - last < 5000) return m.voice.disconnect().catch(() => {});
     cooldown.set(m.id, Date.now());
