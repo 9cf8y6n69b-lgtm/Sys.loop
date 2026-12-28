@@ -89,6 +89,7 @@ const META = {
   setcustomroom: ['auto', 'روم الرتب المخصصة', [Ch('channel', 'الروم')], o => [o.channel ? mt.channel(o.channel) : 'off']],
   setcustomanchor: ['auto', 'موضع الرتب المخصصة', [Ro('role', 'الرتبة')]],
   // اللوقات
+  logs: ['logs', 'إنشاء رومات اللوق كاملة', []],
   setlog: ['logs', 'روم اللوق', [S('type', 'النوع أو all', true, { ac: 'logs' }), Ch('channel', 'الروم')], o => [o.type, o.channel ? mt.channel(o.channel) : 'off']],
   // الإعدادات
   setprefix: ['settings', 'البادئة', [S('prefix', 'البادئة')]],
@@ -127,6 +128,11 @@ const META = {
   setclear: ['channels', 'مسح تلقائي', [Ch('channel', 'الشات'), S('time', '10s أو 5m أو off')]],
   setecolor: ['channels', 'لون الإمبد', [S('color', '#ff0000')]],
   embed: ['channels', 'إمبد', [Ch('channel', 'الشات'), S('text', 'الكلام')]],
+  unwarn: ['admin', 'شيل تحذيرات بعدد', []],
+  setrenameguard: ['settings', 'حماية اسم الروم المؤقت', []],
+  setrolelog: ['settings', 'لوق سحب الرتب', []],
+  reactrole: ['settings', 'رتبة برياكشن', []],
+  setreport: ['settings', 'بلاغات الرومات المؤقتة', []],
   // عام
   help: ['info', 'المساعدة', []],
 };

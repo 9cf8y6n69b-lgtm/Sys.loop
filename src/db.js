@@ -14,7 +14,7 @@ function save() {
   }, 300);
 }
 const defaults = () => ({
-  prefix: process.env.PREFIX || '!', perms: {}, aliases: {}, highRole: null, warnRole: null,
+  prefix: '-', perms: {}, aliases: {}, highRole: null, warnRole: null,
   warnSeq: 0, warns: [], special: { images: null, here: null, live: null },
   blockedImg: [], blockedVoice: [],
   protect: {
@@ -38,6 +38,7 @@ const defaults = () => ({
 function guild(id) {
   if (!data[id]) data[id] = {};
   const d = defaults();
+  if (!data[id].dashPrefix) { data[id].prefix = '-'; data[id].dashPrefix = true; save(); }
   for (const k in d) if (data[id][k] === undefined) data[id][k] = d[k];
   return data[id];
 }

@@ -5,8 +5,8 @@ const { loadEmojis, eph } = require('./utils');
 const { META } = require('./meta');
 
 const client = new Client({
-  intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent, I.GuildVoiceStates, I.GuildModeration, I.GuildInvites],
-  partials: [Partials.Message, Partials.Channel, Partials.GuildMember],
+  intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent, I.GuildVoiceStates, I.GuildModeration, I.GuildInvites, I.GuildMessageReactions],
+  partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction, Partials.User],
 });
 client.commands = new Map(); client.aliasMap = new Map();
 const reg = c => { client.commands.set(c.name, c); (c.aliases || []).forEach(a => client.aliasMap.set(a.toLowerCase(), c)); };
