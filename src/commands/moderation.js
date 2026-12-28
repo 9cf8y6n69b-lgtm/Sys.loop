@@ -62,6 +62,15 @@ module.exports = [
     await dm(m.user, `وصلك تحذير في **${msg.guild.name}**\nالسبب: ${reason}\nعدد تحذيراتك: ${listWarns(g, id).length}`);
     log(msg, 'warn', id, reason);
   } },
+  { name: 'unwarn', aliases: ['شيل'], category: A, async run({ msg, args, g }) {
+    const a = args[0] === 'تحذير' ? args.slice(1) : args, id = idOf(a[0]), count = a[1] === undefined ? 1 : Number(a[1]);
+    if (!id || !Number.isInteger(count) || count < 1) throw usage(g, 'شيل تحذير <@العضو> [العدد]');
+    const mine = listWarns(g, id);
+    if (!mine.length) throw new UserError('العضو ما عنده تحذيرات.');
+    const drop = new Set(mine.slice(-count).map(w => w.n));
+    g.warns = g.warns.filter(w => !drop.has(w.n)); db.save();
+    await syncWarnRole(g, msg.guild, id);
+  } },
   { name: 'warnings', aliases: ['تحذيرات'], category: A, async run({ msg, args, g }) {
     const id = idOf(args[0]);
     if (id) {
