@@ -2,6 +2,9 @@ const { ChannelType, PermissionFlagsBits: P, StringSelectMenuBuilder, ModalBuild
 const db = require('../db');
 const { card, row, btn, eph, imgFile, UserError, usage, findChannel, isHigh, send, v2, dm } = require('../utils');
 
+const CAT_EMOJI = { id: '1587202225221013547', name: 'lopshzbz', animated: true };
+// ايموجي الأقسام: لازم البوت يكون في سيرفر الايموجي، وإلا نرجع للقديم عشان اللوحة ما تخرب
+const catEmoji = (client, c) => client.emojis.cache.has(CAT_EMOJI.id) ? CAT_EMOJI : c.emoji || require('../utils').emo('ticket');
 const pad = n => String(n).padStart(4, '0');
 const staffOf = (member, g, t) => {
   const cat = findCat(g.tickets, t.cat);
@@ -124,7 +127,7 @@ async function interaction(i) {
   }
   if (act === 'transfer') {
     const opts = [...(T.transfers || []), ...T.cats].filter(c => c.id !== t.cat).slice(0, 25); if (!opts.length) return i.reply(eph('ما فيه أقسام ثانية.')), true;
-    const sel = new StringSelectMenuBuilder().setCustomId('tk:transferto').setPlaceholder('اختر القسم').addOptions(opts.map(c => ({ label: c.name.slice(0, 100), value: c.id })));
+    const sel = new StringSelectMenuBuilder().setCustomId('tk:transferto').setPlaceholder('اختر القسم').addOptions(opts.map(c => { const e = catEmoji(i.client, c); return { label: c.name.slice(0, 100), value: c.id, ...(e ? { emoji: e } : {}) }; }));
     await i.reply({ ...card('حول التكت إلى:', { rows: [row(sel)], flags: MessageFlags.Ephemeral }) }); return true;
   }
   if (act === 'transcript') { await i.deferReply({ flags: MessageFlags.Ephemeral }); await i.editReply({ files: [await transcript(i.channel)], content: 'نسخة المحادثة:' }).catch(() => i.editReply(v2('ما قدرت أجهز النسخة.'))); return true; }
@@ -146,11 +149,11 @@ const commands = [
     const ch = findChannel(msg.guild, args[0]) || msg.channel;
     let comp;
     if (T.mode === 'button') {
-      const rows = []; for (let k = 0; k < T.cats.length && k < 25; k += 5) rows.push(row(...T.cats.slice(k, k + 5).map(c => { const b = btn(`tk:open:${c.id}`, c.name.slice(0, 80), 'ticket'); if (c.emoji) b.setEmoji(c.emoji); return b; })));
+      const rows = []; for (let k = 0; k < T.cats.length && k < 25; k += 5) rows.push(row(...T.cats.slice(k, k + 5).map(c => { const b = btn(`tk:open:${c.id}`, c.name.slice(0, 80), 'ticket'); const e = catEmoji(msg.client, c); if (e) b.setEmoji(e); return b; })));
       comp = rows;
     } else {
       const sel = new StringSelectMenuBuilder().setCustomId('tk:open').setPlaceholder('اختر القسم').addOptions(T.cats.slice(0, 25).map(c => {
-        const o = { label: c.name.slice(0, 100), value: c.id }; if (c.desc) o.description = c.desc.slice(0, 100); const e = c.emoji || require('../utils').emo('ticket'); if (e) o.emoji = e; return o; }));
+        const o = { label: c.name.slice(0, 100), value: c.id }; if (c.desc) o.description = c.desc.slice(0, 100); const e = catEmoji(msg.client, c); if (e) o.emoji = e; return o; }));
       comp = [row(sel)];
     }
     await ch.send({ files: [tkImg(g, 'panelImage', 'ticket-cover.png', 'ticket.png')], components: comp });

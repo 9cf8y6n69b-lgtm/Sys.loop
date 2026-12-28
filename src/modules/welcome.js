@@ -4,17 +4,39 @@ const { AttachmentBuilder } = require('discord.js');
 const db = require('../db');
 const { card, usage, UserError, findChannel, findRole, send } = require('../utils');
 
-const invites = new Map(); // guildId -> Map(code -> uses)
-async function cacheInvites(guild) {
-  try { const i = await guild.invites.fetch(); invites.set(guild.id, new Map(i.map(x => [x.code, x.uses]))); } catch {}
+const invites = new Map(); // guildId -> Map(code -> {uses, max, by})
+const gone = new Map();    // دعوات انحذفت للتو (دعوة الاستخدام الواحد تنحذف مع دخول العضو)
+const queue = new Map();   // دخول عدة أعضاء بنفس اللحظة
+const info = i => ({ uses: i.uses || 0, max: i.maxUses || 0, by: i.inviterId });
+async function snapshot(guild) {
+  const list = await guild.invites.fetch({ cache: false });
+  const map = new Map(list.map(i => [i.code, info(i)]));
+  if (guild.vanityURLCode) {
+    const v = await guild.fetchVanityData().catch(() => null);
+    if (v) map.set('vanity', { uses: v.uses, max: 0, by: 'vanity' });
+  }
+  return map;
 }
-async function findInviter(guild) {
+async function cacheInvites(guild) {
+  try { invites.set(guild.id, await snapshot(guild)); }
+  catch (e) { console.error('[invites] تأكد من صلاحية Manage Server:', e.message); }
+}
+async function detect(guild) {
   try {
-    const old = invites.get(guild.id) || new Map(), cur = await guild.invites.fetch();
-    const used = cur.find(i => i.uses > (old.get(i.code) || 0));
-    invites.set(guild.id, new Map(cur.map(x => [x.code, x.uses])));
-    return used?.inviter || null;
-  } catch { return null; }
+    const old = invites.get(guild.id), cur = await snapshot(guild);
+    invites.set(guild.id, cur);
+    if (!old) return null;
+    for (const [code, i] of cur) if (i.uses > (old.get(code)?.uses || 0)) return i.by || null;
+    const lost = [...old, ...(gone.get(guild.id) || [])]
+      .find(([code, i]) => !cur.has(code) && i.max && i.uses === i.max - 1);
+    gone.delete(guild.id);
+    return lost?.[1].by || null;
+  } catch (e) { console.error('[invites]', e.message); return null; }
+}
+function findInviter(guild) {
+  const p = (queue.get(guild.id) || Promise.resolve()).then(() => detect(guild));
+  queue.set(guild.id, p);
+  return p;
 }
 async function makeImage(user, pos) {
   const bg = await loadImage(fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'welcome.png')));
@@ -28,14 +50,15 @@ async function makeImage(user, pos) {
   return new AttachmentBuilder(c.toBuffer('image/png'), { name: 'welcome.png' });
 }
 // رسالة عادية: نص + صورة مرفقة (بدون ايمبيد)
-async function sendWelcome(member, inviter, report = false) {
+async function sendWelcome(member, by, report = false) {
   const g = db.guild(member.guild.id), ch = member.guild.channels.cache.get(g.welcome.channel);
   if (!ch) { if (report) throw new UserError('روم الترحيب غير موجود.'); return; }
   let file = null;
   try { file = await makeImage(member.user, g.welcome.pos); }
   catch (e) { console.error('[welcome] فشل رسم الصورة:', e); if (report) throw new UserError('فشل رسم الصورة: ' + e.message); }
-  const text = `**hey : <@${member.id}>\nby : ${inviter ? `<@${inviter.id}>` : 'غير معروف'}\nWelcome server ${member.guild.name}**`;
-  await ch.send({ content: text, files: file ? [file] : [], allowedMentions: { users: [...new Set([member.id, ...(inviter ? [inviter.id] : [])])] } })
+  const who = by === 'vanity' ? 'رابط السيرفر المخصص' : by ? `<@${by}> (\`${by}\`)` : 'غير معروف';
+  const text = `**hey : <@${member.id}>\nby : ${who}\nWelcome server ${member.guild.name}**`;
+  await ch.send({ content: text, files: file ? [file] : [], allowedMentions: { users: [...new Set([member.id, ...(/^\d+$/.test(by || '') ? [by] : [])])] } })
     .catch(e => { console.error('[welcome] فشل الإرسال:', e); if (report) throw new UserError('ما قدرت أرسل في روم الترحيب: ' + e.message); });
 }
 const roleOk = (guild, id) => { const r = guild.roles.cache.get(id); return r && !r.managed && r.position < guild.members.me.roles.highest.position; };
@@ -53,7 +76,7 @@ const commands = [
   } },
   { name: 'testwelcome', aliases: ['تجربة-ترحيب'], category: 'settings', async run({ msg, g }) {
     if (!g.welcome.channel) throw new UserError('حدد روم الترحيب أول.');
-    await sendWelcome(msg.member, msg.author, true);
+    await sendWelcome(msg.member, msg.author.id, true);
   } },
   { name: 'welcomedm', aliases: ['خاص-الدخول'], category: 'settings', async run({ args, g }) {
     if (!args.length) throw usage(g, 'welcomedm <النص|off>   (المتغيرات: {user} {server})');
@@ -67,8 +90,14 @@ const commands = [
 
 function init(client) {
   client.on(require('discord.js').Events.ClientReady, () => client.guilds.cache.forEach(cacheInvites));
-  client.on('inviteCreate', i => i.guild && cacheInvites(i.guild));
-  client.on('inviteDelete', i => i.guild && cacheInvites(i.guild));
+  client.on('inviteCreate', i => i.guild && invites.get(i.guild.id)?.set(i.code, info(i)));
+  client.on('inviteDelete', i => {
+    const id = i.guild?.id, old = invites.get(id)?.get(i.code);
+    if (!old) return;
+    if (!gone.has(id)) gone.set(id, new Map());
+    gone.get(id).set(i.code, old);
+    setTimeout(() => gone.get(id)?.delete(i.code), 10000);
+  });
   client.on('guildCreate', cacheInvites);
 
   client.on('guildMemberRemove', m => {

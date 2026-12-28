@@ -91,6 +91,18 @@ async function onReaction(reaction, user, add) {
   await m.roles[add ? 'add' : 'remove'](roleId).catch(e => console.error('[reactrole]', e.message));
 }
 
+// يدور الرسالة بالايدي: الروم الحالي أول ثم باقي الرومات
+async function findMessage(msg, id, chId) {
+  const get = ch => ch?.isTextBased() ? ch.messages.fetch(id).catch(() => null) : null;
+  if (chId) return get(msg.guild.channels.cache.get(chId));
+  let m = await get(msg.channel);
+  for (const ch of msg.guild.channels.cache.values()) {
+    if (m) break;
+    if (ch.id !== msg.channel.id && ch.viewable) m = await get(ch);
+  }
+  return m;
+}
+
 const commands = [
   { name: 'setrenameguard', aliases: ['حماية-الروم'], category: 'settings', async run({ msg, args, g }) {
     const c = conf(msg.guildId);
@@ -108,16 +120,16 @@ const commands = [
     c.stripLog.channel = ch?.id || null; db.save();
   } },
   { name: 'reactrole', aliases: ['رتبة-رياكشن'], category: 'settings', async run({ msg, args, g }) {
-    const help = 'reactrole <رابط الرسالة> <@رتبة> <ايموجي>';
-    const link = /channels\/\d+\/(\d+)\/(\d+)/.exec(args[0] || ''), role = findRole(msg.guild, args[1]);
-    if (!link || !role || !args[2]) throw usage(g, help);
+    const help = 'reactrole <ايدي الرسالة> <ايموجي> <@رتبة>';
+    const [ref, emoji] = args, role = findRole(msg.guild, args.slice(2).join(' '));
+    const link = /channels\/\d+\/(\d+)\/(\d+)/.exec(ref || ''), id = link?.[2] || /^\d{15,20}$/.exec(ref || '')?.[0];
+    if (!id || !emoji || !role) throw usage(g, help);
     checkRole(msg, role);
     if (role.permissions.bitfield & DANGER) throw new UserError('هذي رتبة فيها صلاحيات إدارية، ما تنعطى بالرياكشن.');
-    const ch = msg.guild.channels.cache.get(link[1]);
-    const target = await ch?.messages.fetch(link[2]).catch(() => null);
-    if (!target) throw new UserError('ما لقيت الرسالة.');
-    await target.react(args[2]).catch(() => { throw new UserError('ما قدرت أحط هذا الرياكشن.'); });
-    (conf(msg.guildId).reactRoles[target.id] ||= {})[emojiKey(args[2])] = role.id; db.save();
+    const target = await findMessage(msg, id, link?.[1]);
+    if (!target) throw new UserError('ما لقيت الرسالة، تأكد من الايدي وإني أشوف الروم.');
+    await target.react(emoji).catch(() => { throw new UserError('ما قدرت أحط هذا الرياكشن (لازم الايموجي يكون من سيرفر البوت فيه).'); });
+    (conf(msg.guildId).reactRoles[target.id] ||= {})[emojiKey(emoji)] = role.id; db.save();
   } },
   { name: 'setreport', aliases: ['تجهيز-البلاغ'], category: 'settings', async run({ msg, args, g }) {
     const ch = findChannel(msg.guild, args[0]); if (!ch) throw usage(g, 'setreport <#روم البلاغات> [@رتبة الإدارة]');

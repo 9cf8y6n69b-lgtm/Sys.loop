@@ -18,14 +18,22 @@ async function L(guild, type, title, text, media = []) {
   const ch = guild.channels.cache.get(id); if (!ch?.isTextBased()) return;
   ch.send(card(`### ${title}\n${text}\n-# <t:${Math.floor(Date.now() / 1e3)}:F>`, { media, allow: { parse: [] } })).catch(() => {});
 }
+// ننتظر سجل التدقيق لأنه يتأخر أحياناً، ونعتمد على executorId حتى لو الحساب مو محمل
 async function who(guild, type, targetId) {
-  try {
-    const a = await guild.fetchAuditLogs({ type, limit: 6 });
-    const e = a.entries.find(e => (!targetId || e.targetId === targetId) && Date.now() - e.createdTimestamp < 8000);
-    return e ? { by: e.executor, reason: e.reason, entry: e } : null;
-  } catch { return null; }
+  const types = [].concat(type);
+  for (let n = 0; n < 4; n++) {
+    await new Promise(r => setTimeout(r, 1200));
+    for (const t of types) {
+      try {
+        const a = await guild.fetchAuditLogs({ type: t, limit: 10 });
+        const e = a.entries.find(e => (!targetId || e.targetId === targetId) && Date.now() - e.createdTimestamp < 15000);
+        if (e?.executorId) return { by: e.executor || { id: e.executorId }, reason: e.reason, entry: e };
+      } catch (err) { console.error('[audit]', err.message); return null; } // غالباً ما عنده View Audit Log
+    }
+  }
+  return null;
 }
-const U = u => u ? `<@${u.id}> (\`${u.id}\`)` : 'غير معروف';
+const U = u => u?.id ? `<@${u.id}> (\`${u.id}\`)` : 'ما ظهر في سجل التدقيق';
 const permSig = c => JSON.stringify([...c.permissionOverwrites.cache.values()].map(x => [x.id, x.allow.bitfield.toString(), x.deny.bitfield.toString()]).sort());
 
 // رومات اللوقات: اسم الروم -> الأنواع اللي تروح له
@@ -109,10 +117,10 @@ function init(client) {
     L(c.guild, 'channelDelete', 'حذف روم', `الروم: ${c.name}\nبواسطة: ${U(w?.by)}`); });
   client.on('channelUpdate', async (o, n) => {
     if (!n.guild || permSig(o) === permSig(n)) return;
-    const w = await who(n.guild, AE.ChannelOverwriteUpdate, null);
-    L(n.guild, 'channelPerms', 'تعديل صلاحيات روم', `الروم: <#${n.id}>\nبواسطة: ${U(w?.by)}`);
+    const w = await who(n.guild, [AE.ChannelOverwriteUpdate, AE.ChannelOverwriteCreate, AE.ChannelOverwriteDelete, AE.ChannelUpdate], n.id);
+    L(n.guild, 'channelPerms', 'تعديل صلاحيات روم', `الروم: <#${n.id}> (\`${n.id}\`)\nبواسطة: ${U(w?.by)}`);
   });
-  client.on('threadCreate', t => t.guild && L(t.guild, 'thread', 'إنشاء ثريد', `الثريد: <#${t.id}> (${t.name})\nبواسطة: <@${t.ownerId}>`));
+  client.on('threadCreate', t => t.guild && L(t.guild, 'thread', 'إنشاء ثريد', `الثريد: <#${t.id}> (${t.name})\nبواسطة: ${U({ id: t.ownerId })}`));
   client.on('roleCreate', async r => { const w = await who(r.guild, AE.RoleCreate, r.id); L(r.guild, 'roleCreate', 'إنشاء رتبة', `الرتبة: <@&${r.id}> (${r.name})\nبواسطة: ${U(w?.by)}`); });
   client.on('roleDelete', async r => { const w = await who(r.guild, AE.RoleDelete, r.id); L(r.guild, 'roleDelete', 'حذف رتبة', `الرتبة: ${r.name}\nبواسطة: ${U(w?.by)}`); });
   client.on('roleUpdate', async (o, n) => {
@@ -131,8 +139,8 @@ function init(client) {
   client.on('inviteDelete', i => i.guild && L(i.guild, 'invite', 'حذف دعوة', `الكود: \`${i.code}\``));
   client.on('cmdUsed', e => L(e.guild, 'command', 'استخدام أمر إشراف', `المستخدم: ${U(e.user)}\nالأمر: \`${e.cmd}\`\nالروم: <#${e.channel.id}>\n${e.args ? `المدخلات: ${e.args.slice(0, 300)}` : ''}`));
   client.on('modAction', e => {
-    if (e.type === 'warn') L(e.guild, 'warn', 'تحذير', `العضو: <@${e.targetId}>\nبواسطة: <@${e.modId}>\nالسبب: ${e.reason}`);
-    if (e.type === 'automod') L(e.guild, 'automod', 'مخالفة الحماية', `العضو: <@${e.targetId}>\nالسبب: ${e.reason}`);
+    if (e.type === 'warn') L(e.guild, 'warn', 'تحذير', `العضو: ${U({ id: e.targetId })}\nبواسطة: ${U({ id: e.modId })}\nالسبب: ${e.reason}`);
+    if (e.type === 'automod') L(e.guild, 'automod', 'مخالفة الحماية', `العضو: ${U({ id: e.targetId })}\nالسبب: ${e.reason}`);
   });
 }
 module.exports = { commands, init, TYPES };
