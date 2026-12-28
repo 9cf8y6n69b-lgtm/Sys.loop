@@ -1,6 +1,6 @@
 const db = require('../db');
-const { UserError, usage, getMember, idOf, findRole, parseDuration, fmtDur, checkHierarchy, applyOverwrite, dm, send, log, isHigh, sleep } = require('../utils');
-const { PermissionFlagsBits: P } = require('discord.js');
+const { UserError, usage, getMember, idOf, findRole, parseDuration, fmtDur, checkHierarchy, applyOverwrite, dm, send, log, isHigh, sleep, pickChannel } = require('../utils');
+const { PermissionFlagsBits: P, ChannelType } = require('discord.js');
 
 const BL_DENY = { ViewChannel: false, Connect: false, SendMessages: false };
 const roleOf = (guild, id) => guild.roles.cache.get(id);
@@ -76,8 +76,9 @@ const commands = [
   } },
   // ---------- السجن ----------
   { name: 'setprison', aliases: ['تجهيز-السجن'], category: 'settings', async run({ msg, args, g }) {
-    const vc = msg.guild.channels.cache.get((args[0] || '').replace(/[<#>]/g, ''));
-    if (!vc?.isVoiceBased()) throw usage(g, 'setprison <#روم صوتي للسجن>');
+    const vc = pickChannel(msg.guild, args, msg.guild.channels.cache.get(g.prison.voice))
+      || (!args.length && await msg.guild.channels.create({ name: 'السجن', type: ChannelType.GuildVoice }).catch(() => null));
+    if (!vc?.isVoiceBased()) throw new UserError(`ما لقيت روم صوتي. اكتب \`${g.prefix}setprison\` بدون شي وأنا أنشئه.`);
     let role = roleOf(msg.guild, g.prison.role) || await msg.guild.roles.create({ name: 'Prison', permissions: [], reason: 'نظام السجن' });
     g.prison.role = role.id; g.prison.voice = vc.id; db.save();
     await applyOverwrite(msg.guild, role, { ViewChannel: false, Connect: false, SendMessages: false }, [vc.id]);

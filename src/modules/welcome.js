@@ -2,7 +2,7 @@ const path = require('path'), fs = require('fs');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const { AttachmentBuilder } = require('discord.js');
 const db = require('../db');
-const { card, usage, UserError, findChannel, findRole, send } = require('../utils');
+const { card, usage, UserError, findChannel, pickChannel, findRole, send } = require('../utils');
 
 const invites = new Map(); // guildId -> Map(code -> {uses, max, by})
 const gone = new Map();    // دعوات انحذفت للتو (دعوة الاستخدام الواحد تنحذف مع دخول العضو)
@@ -66,7 +66,7 @@ const roleOk = (guild, id) => { const r = guild.roles.cache.get(id); return r &&
 const commands = [
   { name: 'setwelcome', aliases: ['ترحيب'], category: 'settings', async run({ msg, args, g }) {
     if (args[0] === 'off') g.welcome.channel = null;
-    else { const c = findChannel(msg.guild, args[0]); if (!c) throw usage(g, 'setwelcome <#روم|off>'); g.welcome.channel = c.id; }
+    else { const c = pickChannel(msg.guild, args, msg.channel); if (!c) throw usage(g, 'setwelcome [#روم|off]'); g.welcome.channel = c.id; }
     db.save();
   } },
   { name: 'welcomepos', aliases: ['مكان-الصورة'], category: 'settings', async run({ args, g }) {

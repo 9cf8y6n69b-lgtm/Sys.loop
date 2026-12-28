@@ -74,7 +74,7 @@ const commands = [
     await msg.guild.roles.cache.get(g.custom.map[id])?.delete().catch(() => {}); delete g.custom.map[id]; db.save();
   } },
   { name: 'setcustomroom', aliases: ['روم-رولي'], category: 'settings', async run({ msg, args, g }) {
-    if (args[0] === 'off') g.custom.room = null; else { const c = findChannel(msg.guild, args[0]); if (!c) throw usage(g, 'setcustomroom <#روم|off>   (العضو يكتب "رولي" فيه)'); g.custom.room = c.id; }
+    if (args[0] === 'off') g.custom.room = null; else { const c = require('../utils').pickChannel(msg.guild, args, msg.channel); if (!c) throw usage(g, 'setcustomroom <#روم|off>   (العضو يكتب "رولي" فيه)'); g.custom.room = c.id; }
     db.save();
   } },
   { name: 'setcustomanchor', aliases: ['موضع-الرتب-المخصصة'], category: 'settings', async run({ msg, args, g }) {

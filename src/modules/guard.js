@@ -1,6 +1,6 @@
 const { Events, AuditLogEvent, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits: P } = require('discord.js');
 const db = require('../db');
-const { card, row, btn, eph, usage, UserError, findChannel, findRole, checkRole, isHigh, idOf, getMember, parseDuration, fmtDur, sleep, dm } = require('../utils');
+const { card, row, btn, eph, usage, UserError, findChannel, findRole, checkRole, pickChannel, isHigh, idOf, getMember, parseDuration, fmtDur, sleep, dm } = require('../utils');
 
 const conf = id => {
   const g = db.guild(id);
@@ -108,14 +108,16 @@ const commands = [
     const c = conf(msg.guildId);
     if (args[0] === 'off') c.renameGuard.on = false;
     else {
-      const ms = parseDuration(args[0]); if (!ms) throw usage(g, 'setrenameguard <مدة السجن 30m/2h|off>');
-      if (!c.prison.role || !c.prison.voice) throw new UserError(`جهز السجن أول بالأمر ${g.prefix}setprison`);
+      const ms = parseDuration(args[0] || '30m'); if (!ms) throw usage(g, 'setrenameguard [مدة السجن 30m/2h | off]');
+      // لو السجن مو مجهز نجهزه تلقائياً
+      if (!msg.guild.roles.cache.has(c.prison.role) || !msg.guild.channels.cache.has(c.prison.voice))
+        await msg.client.commands.get('setprison').run({ msg, args: [], g, client: msg.client, db });
       c.renameGuard = { on: true, ms };
     }
     db.save();
   } },
   { name: 'setrolelog', aliases: ['لوق-الرتب'], category: 'settings', async run({ msg, args, g }) {
-    const c = conf(msg.guildId), ch = findChannel(msg.guild, args[0]);
+    const c = conf(msg.guildId), ch = args[0] === 'off' ? null : pickChannel(msg.guild, args, msg.channel);
     if (args[0] !== 'off' && !ch) throw usage(g, 'setrolelog <#روم|off>');
     c.stripLog.channel = ch?.id || null; db.save();
   } },
@@ -132,9 +134,15 @@ const commands = [
     (conf(msg.guildId).reactRoles[target.id] ||= {})[emojiKey(emoji)] = role.id; db.save();
   } },
   { name: 'setreport', aliases: ['تجهيز-البلاغ'], category: 'settings', async run({ msg, args, g }) {
-    const ch = findChannel(msg.guild, args[0]); if (!ch) throw usage(g, 'setreport <#روم البلاغات> [@رتبة الإدارة]');
-    const c = conf(msg.guildId); c.report = { channel: ch.id, role: findRole(msg.guild, args[1])?.id || null }; db.save();
-    await msg.channel.send(card('### بلاغ عن روم مؤقت\nادخل الروم المؤقت واضغط الزر.', { rows: [row(btn('gd:report', 'بلاغ', 'ticket'))] }));
+    const c = conf(msg.guildId), role = findRole(msg.guild, args.find(a => /^<@&\d+>$/.test(a)));
+    const rest = args.filter(a => !/^<@&\d+>$/.test(a));
+    let ch = pickChannel(msg.guild, rest, msg.guild.channels.cache.get(c.report.channel));
+    if (!ch && !rest.length) ch = await msg.guild.channels.create({ name: 'البلاغات', permissionOverwrites: [
+      { id: msg.guild.id, deny: [P.ViewChannel] }, { id: msg.client.user.id, allow: [P.ViewChannel, P.SendMessages] },
+      ...(role ? [{ id: role.id, allow: [P.ViewChannel] }] : []) ] }).catch(() => null);
+    if (!ch) throw usage(g, 'setreport [#روم البلاغات] [@رتبة الإدارة]');
+    c.report = { channel: ch.id, role: role?.id || c.report.role || null }; db.save();
+    await msg.channel.send(card('### بلاغ عن روم مؤقت\nادخل الروم المؤقت واضغط الزر.', { rows: [row(btn('rp:new', 'إبلاغ عن تخريب', 'ticket'))] }));
   } },
 ];
 
@@ -162,23 +170,7 @@ async function interaction(i) {
     return true;
   }
 
-  if (act === 'report' || act === 'send') {
-    const ch = i.member.voice.channel;
-    if (!ch || !g.voice?.rooms?.[ch.id]) { await say('لازم تكون داخل روم مؤقت.'); return true; }
-    if (act === 'report') {
-      await i.showModal(new ModalBuilder().setCustomId('gd:send').setTitle('بلاغ').addComponents(row(
-        new TextInputBuilder().setCustomId('why').setLabel('وش صار؟').setStyle(TextInputStyle.Paragraph).setMaxLength(500).setRequired(true))));
-      return true;
-    }
-    if (Date.now() - (cooldown.get(i.user.id) || 0) < 120000) { await say('انتظر دقيقتين قبل بلاغ جديد.'); return true; }
-    const dest = i.guild.channels.cache.get(g.report.channel);
-    if (!dest) { await say('روم البلاغات غير محدد.'); return true; }
-    const sent = await dest.send(card(`### بلاغ جديد${g.report.role ? ` <@&${g.report.role}>` : ''}\n**الروم:** <#${ch.id}>\n**المالك:** <@${g.voice.rooms[ch.id].owner}>\n**المبلغ:** <@${i.user.id}>\n**الموجودين:** ${ch.members.map(m => `<@${m.id}>`).join(' ')}\n**السبب:** ${i.fields.getTextInputValue('why')}`,
-      { rows: [row(btn(`gd:lock:${ch.id}`, 'قفل الروم', 'close'), btn(`gd:del:${ch.id}`, 'حذف الروم', 'decline'), btn('gd:ignore', 'تجاهل', 'accept'))], allow: { roles: g.report.role ? [g.report.role] : [] } })).catch(() => null);
-    if (sent) cooldown.set(i.user.id, Date.now());
-    await say(sent ? 'وصل بلاغك للإدارة.' : 'ما قدرت أرسل البلاغ.');
-    return true;
-  }
+  if (act === 'report') { await require('./reports').start(i); return true; }
 
   if (['lock', 'del', 'ignore'].includes(act)) {
     if (!isStaff(i, g) && !(g.report.role && i.member.roles.cache.has(g.report.role))) { await say('هذا الزر للإدارة.'); return true; }

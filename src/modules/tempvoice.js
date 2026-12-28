@@ -1,15 +1,24 @@
 const { Events, ChannelType } = require('discord.js');
 const load = require('../teemcore');
 const db = require('../db');
-const { findChannel, usage, UserError } = require('../utils');
+const { findChannel, UserError } = require('../utils');
 
 const commands = [{ name: 'setvoice', aliases: ['رومات-مؤقتة'], category: 'settings', async run({ msg, args, g }) {
   if (args[0] === 'off') { if (g.voice) g.voice.creator = null; db.save(); return; }
-  const creator = findChannel(msg.guild, args[0]);
-  if (!creator || creator.type !== ChannelType.GuildVoice) throw usage(g, 'setvoice <ايدي روم الإنشاء الصوتي|off> [#روم اللوحة]');
+  let creator = args[0] ? findChannel(msg.guild, args[0]) || msg.guild.channels.cache.find(c => c.type === ChannelType.GuildVoice && c.name === args.join(' ')) : null;
+  let panelCh = findChannel(msg.guild, args[1]);
+  if (!args[0]) creator = msg.guild.channels.cache.get(g.voice?.creator) || null; // مجهز من قبل: نرسل اللوحة بس
+  if (args[0] && creator?.type !== ChannelType.GuildVoice) throw new UserError(`ما لقيت روم صوتي. اكتب \`${g.prefix}setvoice\` بدون شي وأنا أنشئ الرومات.`);
+  if (!creator) { // ينشئ كل شي لحاله
+    try {
+      const cat = await msg.guild.channels.create({ name: 'الرومات المؤقتة', type: ChannelType.GuildCategory });
+      creator = await msg.guild.channels.create({ name: '➕ إنشاء روم', type: ChannelType.GuildVoice, parent: cat.id });
+      panelCh = await msg.guild.channels.create({ name: 'التحكم-بالروم', type: ChannelType.GuildText, parent: cat.id });
+    } catch { throw new UserError('ما قدرت أنشئ الرومات، اعطني صلاحية Manage Channels.'); }
+  }
   const v = load('db').guild(msg.guildId).voice;
   v.creator = creator.id; v.category = creator.parentId; db.save();
-  const panel = findChannel(msg.guild, args[1]) || msg.channel;
+  const panel = panelCh || msg.channel;
   await panel.send({ files: [require('../utils').imgFile('control-cover.png', 'control.png')] }).then(() => panel.send(load('voice').panelPayload(msg.guild))).catch(() => { throw new UserError('ما قدرت أرسل اللوحة.'); });
 } }];
 
