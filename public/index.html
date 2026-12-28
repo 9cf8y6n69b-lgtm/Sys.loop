@@ -218,7 +218,7 @@ P.auto=['الخط والرياكشن','zap',()=>{const box=H('div'),O=()=>D.conf
    field('متى يتفاعل',H('select',{onchange:x=>{v.type=x.target.value;save()}},[['text','الرسائل النصية'],['image','الصور'],['all','الكل']].map(([a,t])=>H('option',{value:a,selected:v.type===a},t)))),
    field('الايموجيات',H('input',{type:'text',value:v.emojis.join(' '),onchange:x=>{v.emojis=x.target.value.split(/\s+/).filter(Boolean);save()}}))),
    H('div',{style:'margin-top:10px'},H('button',{class:'btn r',onclick:()=>{delete O()[ch];save();render()}},'حذف')))))};
- render();const prev=H('div',{class:'prev'},H('img',{src:'/assets/divider.png'}));const setPrev=()=>{const p=D.config.autoline.preset;prev.querySelector('img').src=p==='wavy'?'/assets/wavy-divider.png':p==='custom'&&D.config.autoline.image?D.config.autoline.image:'/assets/divider.png'};setPrev();
+ render();const prev=H('div',{class:'prev'},H('img',{src:'/assets/divider.gif'}));const setPrev=()=>{const p=D.config.autoline.preset;prev.querySelector('img').src=p==='wavy'?'/assets/divider.gif':p==='custom'&&D.config.autoline.image?D.config.autoline.image:'/assets/divider.gif'};setPrev();
  return[head('الخط والرياكشن التلقائي'),
  card('الخط التلقائي',hint('البوت يرسل الخط بعد كل رسالة أو صورة في الرومات المحددة'),chips('الرومات','autoline.channels',TXT()),
   H('div',{class:'grid',style:'margin-top:12px'},field('شكل الخط',H('select',{onchange:e=>{set('autoline.preset',e.target.value);setPrev()}},[['divider','الخط العادي'],['wavy','الخط المتموج'],['custom','صورة من رابط']].map(([v,t])=>H('option',{value:v,selected:(D.config.autoline.preset||'divider')===v},t)))),field('رابط الصورة (للمخصص)',H('input',{type:'text',value:D.config.autoline.image||'',onchange:e=>{set('autoline.image',e.target.value);setPrev()}}))),prev),
