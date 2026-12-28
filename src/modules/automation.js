@@ -9,7 +9,7 @@ const tog = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 
 const lineFile = g => {
   const a = g.autoline;
   if (a.preset === 'custom' && a.image) return imgFile(a.image, 'line.png');
-  return imgFile(a.preset === 'wavy' ? 'wavy-divider.png' : 'divider.png', 'line.png');
+  return imgFile('divider.gif', 'line.gif');
 };
 
 const commands = [

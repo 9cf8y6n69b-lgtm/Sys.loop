@@ -1,4 +1,5 @@
-const { StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
+const { StringSelectMenuBuilder } = require('discord.js');
+const { ask, busy } = require('../ask');
 const db = require('../db');
 const { card, row, btn, eph, emo, UserError, usage, idOf, getMember, findRole, findChannel, v2, send } = require('../utils');
 
@@ -10,8 +11,48 @@ function panel(role) {
   const e = emo('role'); if (e) sel.options.forEach(o => o.setEmoji(e));
   return card(`### لوحة رتبتك\nالرتبة: <@&${role.id}>`, { rows: [row(sel)] });
 }
-const modal = (id, title, label, ph) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
-  new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('v').setLabel(label).setPlaceholder(ph || '').setStyle(TextInputStyle.Short).setRequired(true)));
+const PROMPTS = {
+  name: 'أرسل الاسم الجديد للرتبة',
+  color: 'أرسل كود اللون مثل #ff0000',
+  emoji: 'أرسل الايموجي اللي تبيه (أو صورة)',
+  give: 'منشن الشخص اللي تبي تعطيه الرتبة',
+  take: 'منشن الشخص اللي تبي تسحب منه الرتبة',
+};
+async function byMessage(i, role, v) {
+  if (busy(i.channelId, i.user.id)) return i.reply(eph('أنا أنتظر ردك على الطلب السابق.'));
+  if (v === 'emoji' && !i.guild.features.includes('ROLE_ICONS')) return i.reply(eph('ايموجي الرتبة يحتاج السيرفر بوست لفل 2.'));
+  await i.reply(eph(`${PROMPTS[v]} هنا في نفس الروم، معك دقيقة.`));
+  i.message.edit(panel(role)).catch(() => {});
+  const m = await ask(i.channel, i.user.id);
+  const say = t => i.followUp(eph(t)).catch(() => {});
+  if (!m) return say('انتهى الوقت، اختر من القائمة مرة ثانية.');
+  const text = m.content.trim(), file = m.attachments.first();
+  try {
+    if (v === 'name') { if (!text) return say('ما وصلني اسم.'); await role.setName(text.slice(0, 100)); }
+    else if (v === 'color') {
+      if (!/^#?[0-9a-f]{6}$/i.test(text)) return say('كود اللون غير صحيح، مثال #ff0000');
+      await role.setColor(text.startsWith('#') ? text : '#' + text);
+    } else if (v === 'emoji') {
+      const c = /<a?:\w+:(\d+)>/.exec(text);
+      if (c) await role.setIcon(`https://cdn.discordapp.com/emojis/${c[1]}.png`);
+      else if (file) await role.setIcon(file.url);
+      else if (/\p{Extended_Pictographic}/u.test(text)) { await role.setIcon(null); await role.setUnicodeEmoji(text); }
+      else return say('هذا مو ايموجي.');
+    } else {
+      const uid = idOf(text), t = uid && await getMember(i.guild, uid);
+      if (!t || t.user.bot || uid === i.user.id) return say('اختيار غير صالح.');
+      if (v === 'take') {
+        if (!t.roles.cache.has(role.id)) return say('الشخص ما عنده الرتبة.');
+        await t.roles.remove(role);
+      } else {
+        const sent = await t.send(card(`**${i.user.tag}** يدعوك لرتبته **${role.name}** في ${i.guild.name}`, { rows: [row(btn(`cr:acc:${i.guildId}:${role.id}`, 'قبول', 'accept'), btn(`cr:dec:${i.guildId}:${role.id}`, 'رفض', 'decline'))] })).then(() => true).catch(() => false);
+        return say(sent ? `تم إرسال الدعوة إلى <@${uid}>` : 'ما قدرت أرسل له خاص.');
+      }
+    }
+    await say('تم التعديل.');
+  } catch (e) { console.error('[customrole]', e.message); await say('ما قدرت أعدل، تأكد إن رتبة البوت فوق رتبتك.'); }
+  finally { if (!file) m.delete().catch(() => {}); }
+}
 
 async function createFor(guild, g, member, name) {
   const role = await guild.roles.create({ name: name.slice(0, 100), reason: 'رتبة مخصصة' });
@@ -65,33 +106,8 @@ async function interaction(i) {
   if (!role || ownerRole(g, i.user.id) !== roleId) { await i.reply(eph('هذي مو رتبتك.')); return true; }
   if (i.isStringSelectMenu() && act === 'menu') {
     const v = i.values[0];
-    if (v === 'name') return await i.showModal(modal(`cr:m:name:${roleId}`, 'اسم الرتبة', 'الاسم الجديد')), true;
-    if (v === 'color') return await i.showModal(modal(`cr:m:color:${roleId}`, 'لون الرتبة', 'الكود HEX', '#ff0000')), true;
-    if (v === 'emoji') return await i.showModal(modal(`cr:m:emoji:${roleId}`, 'ايموجي الرتبة', 'الايموجي', 'يحتاج بوست لفل 2')), true;
     if (v === 'list') { const ms = role.members.map(m => `<@${m.id}>`); await i.reply(eph(`### أصحاب الرتبة (${ms.length})\n${ms.join(' ') || 'لا أحد'}`)); return true; }
-    const sel = new UserSelectMenuBuilder().setCustomId(`cr:${v}:${roleId}`).setPlaceholder(v === 'give' ? 'اختر الشخص' : 'اختر من تسحب منه');
-    await i.reply(card(v === 'give' ? 'اختر الشخص وبنرسل له دعوة:' : 'اختر الشخص:', { rows: [row(sel)], flags: MessageFlags.Ephemeral })); return true;
-  }
-  if (i.isModalSubmit()) {
-    const v = i.fields.getTextInputValue('v').trim();
-    try {
-      if (a === 'name') await role.setName(v.slice(0, 100));
-      else if (a === 'color') { if (!/^#?[0-9a-f]{6}$/i.test(v)) return await i.reply(eph('اكتب كود لون صحيح مثل #ff0000')), true; await role.setColor(v.startsWith('#') ? v : '#' + v); }
-      else if (a === 'emoji') { const m = /<a?:\w+:(\d+)>/.exec(v); await role.setIcon(m ? `https://cdn.discordapp.com/emojis/${m[1]}.png` : v); }
-      await i.reply(eph('تم التعديل.'));
-    } catch { await i.reply(eph('ما قدرت أعدل (الايموجي يحتاج بوست لفل 2).')); }
-    return true;
-  }
-  if (i.isUserSelectMenu() && act === 'give') {
-    const uid = i.values[0], u = await i.client.users.fetch(uid).catch(() => null);
-    if (!u || u.bot || uid === i.user.id) return await i.update(v2('اختيار غير صالح.')), true;
-    const ok = await u.send(card(`**${i.user.tag}** يدعوك لرتبته **${role.name}** في ${i.guild.name}`, { rows: [row(btn(`cr:acc:${i.guildId}:${roleId}`, 'قبول', 'accept'), btn(`cr:dec:${i.guildId}:${roleId}`, 'رفض', 'decline'))] })).then(() => true).catch(() => false);
-    await i.update(v2(ok ? `تم إرسال الدعوة إلى <@${uid}>` : 'ما قدرت أرسل له خاص.')); return true;
-  }
-  if (i.isUserSelectMenu() && act === 'take') {
-    const m = await getMember(i.guild, i.values[0]);
-    if (!m || m.id === i.user.id || !m.roles.cache.has(roleId)) return await i.update(v2('الشخص ما عنده الرتبة.')), true;
-    await m.roles.remove(role).catch(() => {}); await i.update(v2(`تم سحب الرتبة من <@${m.id}>`)); return true;
+    return await byMessage(i, role, v), true;
   }
   return false;
 }

@@ -3,7 +3,7 @@ const AdmZip = require('adm-zip');
 const { AttachmentBuilder, ActivityType } = require('discord.js');
 const db = require('../db');
 const { StringSelectMenuBuilder } = require('discord.js');
-const { card, row, eph, imgFile, emo, UserError, usage, findChannel, send, OWNER_ID } = require('../utils');
+const { card, row, eph, imgFile, emo, UserError, usage, findChannel, send, OWNER_ID, getMember } = require('../utils');
 const { CATS } = require('../meta');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -17,9 +17,52 @@ function applyStatus(client) {
 }
 // النسخ تنرسل في خاص صاحب البوت فقط
 async function backupCh(client) { return client.users.fetch(OWNER_ID).then(u => u.createDM()).catch(() => null); }
+// يحفظ بيانات الرتب المخصصة داخل الإعدادات، ويرجع صورة كاملة لهيكل السيرفرات
+async function snapshot(client) {
+  const out = {}; let changed = false;
+  for (const guild of client.guilds.cache.values()) {
+    await guild.members.fetch().catch(() => {});
+    const g = db.guild(guild.id), saved = (g.custom.saved ||= {});
+    for (const [uid, rid] of Object.entries(g.custom.map)) {
+      const r = guild.roles.cache.get(rid); if (!r) continue; // انحذفت: نخلي آخر نسخة محفوظة
+      const now = { name: r.name, color: r.color, hoist: r.hoist, mentionable: r.mentionable, permissions: r.permissions.bitfield.toString(),
+        icon: r.iconURL?.() || null, unicodeEmoji: r.unicodeEmoji || null, members: [...r.members.keys()] };
+      if (JSON.stringify(saved[uid]) !== JSON.stringify(now)) { saved[uid] = now; changed = true; }
+    }
+    out[guild.id] = {
+      name: guild.name,
+      roles: guild.roles.cache.map(r => ({ id: r.id, name: r.name, color: r.color, position: r.position, permissions: r.permissions.bitfield.toString(), members: [...r.members.keys()] })),
+      channels: guild.channels.cache.filter(c => !c.isThread()).map(c => ({ id: c.id, name: c.name, type: c.type, parent: c.parentId, position: c.rawPosition, topic: c.topic || null,
+        overwrites: [...c.permissionOverwrites.cache.values()].map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield.toString(), deny: o.deny.bitfield.toString() })) })),
+      emojis: guild.emojis.cache.map(e => ({ name: e.name, url: e.imageURL() })),
+    };
+  }
+  if (changed) db.save();
+  return Buffer.from(JSON.stringify(out));
+}
+// يعيد إنشاء الرتب المخصصة المحذوفة ويعطيها لأصحابها
+async function restoreRoles(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const g = db.guild(guild.id);
+    for (const [uid, rid] of Object.entries(g.custom.map)) {
+      const s = g.custom.saved?.[uid]; if (!s) continue;
+      let role = guild.roles.cache.get(rid);
+      if (!role) {
+        role = await guild.roles.create({ name: s.name, color: s.color, hoist: s.hoist, mentionable: s.mentionable, permissions: BigInt(s.permissions), reason: 'استرجاع نسخة احتياطية' }).catch(() => null);
+        if (!role) continue;
+        g.custom.map[uid] = role.id; db.save();
+        if (s.icon) await role.setIcon(s.icon).catch(() => {});
+        if (s.unicodeEmoji) await role.setUnicodeEmoji(s.unicodeEmoji).catch(() => {});
+      }
+      for (const id of s.members) { const m = await getMember(guild, id); if (m && !m.roles.cache.has(role.id)) await m.roles.add(role).catch(() => {}); }
+    }
+  }
+}
 async function pushDb(client) {
   const ch = await backupCh(client); if (!ch || !fs.existsSync(db.FILE)) return;
-  await ch.send({ content: `نسخة إعدادات • <t:${Math.floor(Date.now() / 1e3)}:F>`, files: [new AttachmentBuilder(db.FILE, { name: 'db-backup.json' })] }).catch(() => {});
+  const server = await snapshot(client).catch(e => (console.error('[backup]', e.message), null));
+  if (server) fs.writeFileSync(db.FILE, JSON.stringify(db.all()));
+  await ch.send({ content: `نسخة إعدادات • <t:${Math.floor(Date.now() / 1e3)}:F>`, files: [new AttachmentBuilder(db.FILE, { name: 'db-backup.json' }), ...(server ? [new AttachmentBuilder(server, { name: 'server-backup.json' })] : [])] }).catch(() => {});
   const old = (await ch.messages.fetch({ limit: 50 }).catch(() => null))?.filter(m => m.author.id === client.user.id && m.attachments.some(a => a.name === 'db-backup.json'));
   if (old) for (const m of [...old.values()].slice(10)) m.delete().catch(() => {});
 }
@@ -41,7 +84,7 @@ const commands = [
   } },
   { name: 'rules', aliases: ['قوانين', 'القوانين'], category: 'settings', async run({ msg, args }) {
     const ch = findChannel(msg.guild, args[0]) || msg.channel;
-    for (const f of ['rules-cover.png', 'rules-list.png', 'wavy-divider.png']) await ch.send({ files: [imgFile(f, f)] });
+    for (const f of ['rules-cover.png', 'rules-list.png', 'divider.gif']) await ch.send({ files: [imgFile(f, f)] });
   } },
   { name: 'say', aliases: ['قل'], category: 'messages', async run({ msg, args, g }) {
     const ch = findChannel(msg.guild, args[0]); const text = args.slice(1).join(' ');
@@ -84,6 +127,7 @@ const commands = [
   { name: 'restore', ownerOnly: true, aliases: ['استرجاع'], category: 'settings', async run({ msg, client }) {
     if (msg.author.id !== OWNER_ID) throw new UserError('هذا الأمر لمالك البوت فقط.');
     if (!(await pullDb(client).catch(() => false))) throw new UserError('ما لقيت نسخة في روم النسخ الاحتياطي (خاص صاحب البوت).');
+    await restoreRoles(client);
   } },
 ];
 
