@@ -18,6 +18,8 @@ module.exports = [
     const { id, reason, m } = await target(msg, g, args, 'ban <@العضو/ID> [السبب]');
     if (m) checkHierarchy(msg, m);
     else if (!(await msg.client.users.fetch(id).catch(() => null))) throw new UserError('ما لقيت العضو.');
+    // بدون سبب: نعرض الخيارات
+    if (!args[1] && !msg.isSlash && msg.id !== 'dash') { await require('../modules/banmenu').ask(msg, id); return { silent: true }; }
     if (m) await dm(m.user, `تم حظرك من **${msg.guild.name}**\nالسبب: ${reason}`);
     await msg.guild.members.ban(id, { reason: `${msg.author.tag} | ${reason}` }).catch(() => { throw new UserError('ما قدرت أحظره، تأكد من صلاحياتي.'); });
     log(msg, 'ban', id, reason);
