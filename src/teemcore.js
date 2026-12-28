@@ -543,7 +543,7 @@ const fromPanel = i => i.message && !i.message.flags.has(EPH);       // الضغ
 const resetPanel = i => fromPanel(i) && i.message.edit(panelPayload(i.guild)).catch(() => {});
 async function respond(i, payload) {
   if (i.isMessageComponent() && !fromPanel(i) && !i.replied && !i.deferred) return i.update(payload);
-  if (i.replied || i.deferred) return i.editReply(payload);
+  if (i.replied || i.deferred) { await i.editReply(payload); return resetPanel(i); }
   await i.reply(eph(payload));
   return resetPanel(i);
 }
@@ -692,7 +692,15 @@ async function handle(i) {
   if (i.isModalSubmit()) {
     const ctx = getCtx(i); if (!ctx) return i.reply(eph(errP(NO_ROOM)));
     const val = i.fields.getTextInputValue('v');
-    if (arg === 'rename') { await ctx.ch.setName(val.slice(0, 90)).catch(() => {}); return i.reply(eph(okP(`تم تغيير اسم الروم إلى **${val.slice(0, 90)}**`))); }
+    if (arg === 'rename') {
+      await i.deferReply({ flags: EPH });
+      const res = await Promise.race([
+        ctx.ch.setName(val.slice(0, 90)).then(() => 'ok', () => 'fail'),
+        new Promise(done => setTimeout(done, 8000, 'slow')),
+      ]);
+      return i.editReply(res === 'ok' ? okP(`تم تغيير اسم الروم إلى **${val.slice(0, 90)}**`)
+        : errP(res === 'slow' ? 'ديسكورد يسمح بتغيير الاسم مرتين كل 10 دقايق، بيتغير بعد شوي.' : 'ما قدرت أغير الاسم.'));
+    }
     if (arg === 'limit') {
       const n = Math.max(0, Math.min(99, parseInt(val) || 0)); await ctx.ch.setUserLimit(n);
       return i.reply(eph(okP(n ? `تم تحديد الحد بـ **${n}** أعضاء` : 'تم إلغاء الحد')));
@@ -710,12 +718,30 @@ async function act(i, action) {
   if (!ctx) return respond(i, errP(NO_ROOM));
   const { ch, r, isOwner } = ctx;
   const everyone = i.guild.roles.everyone, edit = p => ch.permissionOverwrites.edit(everyone, p);
+  // ديسكورد يعطي ٣ ثواني للرد، فنأجل قبل أي تعديل (النوافذ ما تتأجل)
+  if (!['rename', 'limit'].includes(action)) await (fromPanel(i) ? i.deferReply({ flags: EPH }) : i.deferUpdate());
+  // القفل والإخفاء لازم يشمل الرتب اللي عندها سماح صريح، وإلا ما يتأثرون
+  const gate = async (perm, off) => {
+    r.gated ||= {};
+    if (off) {
+      const ids = [...ch.permissionOverwrites.cache.values()]
+        .filter(o => o.type === 0 && o.id !== everyone.id && o.allow.has(perm) && !i.guild.roles.cache.get(o.id)?.managed).map(o => o.id);
+      r.gated[perm] = [...new Set([...(r.gated[perm] || []), ...ids])];
+      await edit({ [perm]: false });
+      for (const id of ids) await ch.permissionOverwrites.edit(id, { [perm]: false });
+    } else {
+      await edit({ [perm]: null });
+      for (const id of r.gated[perm] || []) await ch.permissionOverwrites.edit(id, { [perm]: true }).catch(() => {});
+      delete r.gated[perm];
+    }
+    db.save();
+  };
 
   switch (action) {
-    case 'lock': await edit({ Connect: false }); return respond(i, okP('تم قفل الروم'));
-    case 'open': await edit({ Connect: null }); return respond(i, okP('تم فتح الروم'));
-    case 'hide': await edit({ ViewChannel: false }); return respond(i, okP('تم إخفاء الروم'));
-    case 'show': await edit({ ViewChannel: null }); return respond(i, okP('تم إظهار الروم'));
+    case 'lock': await gate('Connect', true); return respond(i, okP('تم قفل الروم'));
+    case 'open': await gate('Connect', false); return respond(i, okP('تم فتح الروم'));
+    case 'hide': await gate('ViewChannel', true); return respond(i, okP('تم إخفاء الروم'));
+    case 'show': await gate('ViewChannel', false); return respond(i, okP('تم إظهار الروم'));
     case 'rename': await i.showModal(modal('rename', 'تغيير اسم الروم', 'الاسم الجديد', 'رومي')); return resetPanel(i);
     case 'limit': await i.showModal(modal('limit', 'تغيير الحد', 'عدد الأعضاء (0 = بدون حد)', '5')); return resetPanel(i);
     case 'region': return respond(i, sheet('تغيير المنطقة', menu('v:act:setregion', 'اختر منطقة الصوت', REGIONS.map(x => [x, x === 'auto' ? 'تلقائي' : x, 'منطقة الصوت', 'region']))));
@@ -733,8 +759,8 @@ async function act(i, action) {
     }
     case 'trusted': return respond(i, listP('الأعضاء الموثوقين', r.trusted));
     case 'blocked': return respond(i, listP('المحظورين', r.blocked));
-    case 'chatopen': await edit({ SendMessages: null }); return respond(i, okP('تم فتح الشات للجميع'));
-    case 'chatlock': await edit({ SendMessages: false }); return respond(i, okP('تم قفل الشات، الكتابة لك وللموثوقين فقط'));
+    case 'chatopen': await gate('SendMessages', false); return respond(i, okP('تم فتح الشات للجميع'));
+    case 'chatlock': await gate('SendMessages', true); return respond(i, okP('تم قفل الشات، الكتابة لك وللموثوقين فقط'));
     case 'autoclear': r.autoClear = !r.autoClear; db.save(); return respond(i, okP(`مسح الشات التلقائي الحين **${r.autoClear ? 'شغّال' : 'متوقف'}** (كل 10 دقايق)`));
     default:
       if (REGIONS.includes(action)) { await ch.setRTCRegion(action === 'auto' ? null : action).catch(() => {}); return respond(i, okP(`تم تغيير المنطقة إلى **${action}**`)); }
