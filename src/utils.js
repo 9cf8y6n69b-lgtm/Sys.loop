@@ -87,7 +87,7 @@ function checkRole(msg, role) {
 }
 const dm = (user, text) => user.send(v2(text)).catch(() => {});
 const log = (msg, type, targetId, reason, extra = {}) =>
-  msg.client.emit('modAction', { guild: msg.guild, type, modId: msg.author.id, targetId, reason, ...extra });
+  msg.client.emit('modAction', { guild: msg.guild, type, modId: msg.author.id, targetId, reason, url: msg.isSlash ? undefined : msg.url, ...extra });
 const OWNER_ID = '1345715711095472280'; // صاحب البوت
 const owners = [...new Set([OWNER_ID, ...(process.env.OWNER_IDS || '').split(',').map(s => s.trim()).filter(Boolean)])];
 function isHigh(member, g) {

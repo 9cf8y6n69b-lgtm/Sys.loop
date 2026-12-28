@@ -103,7 +103,7 @@ const META = {
   aliases: ['settings', 'الاختصارات', []],
   setstatus: ['settings', 'حالة البوت', [S('type', 'النوع', true, { ch: [['playing', 'يلعب'], ['streaming', 'بث'], ['watching', 'يشاهد'], ['listening', 'يستمع'], ['competing', 'يتنافس'], ['off', 'إزالة']] }), S('text', 'النص', false), S('url', 'رابط البث', false)],
     o => [o.type, ...(o.text || '').split(/\s+/).filter(Boolean), ...(o.url ? [o.url] : [])]],
-  backup: ['settings', 'نسخة احتياطية', []],
+  backup: ['settings', 'نسخة احتياطية', [Ch('channel', 'الروم (فاضي = الخاص)')], o => o.channel ? [mt.channel(o.channel)] : []],
   restore: ['settings', 'استرجاع', []],
   addemoji: ['settings', 'إضافة إيموجي', [S('emoji', 'الايموجي أو رابط', false), S('name', 'الاسم', false), F('file', 'صورة')]],
   rules: ['settings', 'القوانين', [Ch('channel', 'الروم (فاضي = الحالي)')]],
