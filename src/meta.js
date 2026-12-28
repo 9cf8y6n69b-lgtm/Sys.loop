@@ -131,7 +131,7 @@ const META = {
   unwarn: ['admin', 'شيل تحذيرات بعدد', []],
   setrenameguard: ['settings', 'حماية اسم الروم المؤقت', []],
   setrolelog: ['settings', 'لوق سحب الرتب', []],
-  reactrole: ['settings', 'رتبة برياكشن', []],
+  reactrole: ['settings', 'رتبة برياكشن', [S('message', 'ايدي الرسالة'), S('emoji', 'الايموجي'), Ro('role', 'الرتبة')]],
   setreport: ['settings', 'بلاغات الرومات المؤقتة', []],
   // عام
   help: ['info', 'المساعدة', []],

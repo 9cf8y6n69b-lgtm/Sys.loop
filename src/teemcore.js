@@ -850,12 +850,19 @@ async function onCreate(m) {
   trim();
 }
 
+const delCounts = new Map();
 async function deleter(guild, authorId, channelId) {
   try {
     await new Promise(r => setTimeout(r, 1000));
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 5 });
-    const e = logs.entries.find(x => Date.now() - x.createdTimestamp < 6000 && x.target?.id === authorId && x.extra?.channel?.id === channelId);
-    return e?.executor || null;
+    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 6 });
+    // ديسكورد يجمع الحذف المتكرر في سجل واحد ويزيد العداد بس
+    const e = logs.entries.find(x => {
+      if (x.targetId !== authorId || x.extra?.channel?.id !== channelId) return false;
+      const old = delCounts.get(x.id), count = x.extra.count;
+      delCounts.set(x.id, count);
+      return old === undefined ? Date.now() - x.createdTimestamp < 8000 : count > old;
+    });
+    return e?.executorId ? { id: e.executorId } : null;
   } catch { return null; }
 }
 
@@ -875,7 +882,7 @@ async function onDelete(m) {
   const c = ui.box({
     title: `${E(hasImg ? 'image' : 'trash')} ${hasImg ? 'حذف صورة' : 'حذف رسالة'}`,
     body: [
-      `**الكاتب:** <@${author.id}> (${author.tag})`, `**الروم:** <#${m.channelId}>`, `**الحاذف:** ${by ? `<@${by.id}>` : 'الكاتب نفسه أو غير معروف'}`,
+      `**الكاتب:** <@${author.id}> (${author.tag}) \`${author.id}\``, `**الروم:** <#${m.channelId}>`, `**الحاذف:** ${by ? `<@${by.id}> \`${by.id}\`` : `الكاتب نفسه غالباً <@${author.id}> \`${author.id}\``}`,
       `**الوقت:** <t:${Math.floor(Date.now() / 1000)}:F>`,
       content ? `**المحتوى:**\n${cut(content, 1500)}` : (e ? '' : '**المحتوى:** غير متاح (الرسالة قديمة أو Message Content Intent مو مفعّل)'),
     ].filter(Boolean).join('\n'),
@@ -934,7 +941,7 @@ async function auditBy(guild, type, { targetId, destId, keys } = {}) {
       && (!targetId || x.target?.id === targetId)
       && (!destId || x.extra?.channel?.id === destId)
       && (!keys || x.changes?.some(c => keys.includes(c.key))));
-    return e?.executor || null;
+    return e?.executorId ? (e.executor || { id: e.executorId }) : null;
   } catch { return null; }
 }
 
@@ -955,7 +962,7 @@ async function emit(type, { guild, member, roomChannel, byUser, statusText, from
   const by = byUser || member.user;
   const c = ui.box({
     title: `${E(t.icon)} ${t.title}`,
-    body: [`${E('trusted')} **العضو:** <@${member.id}> (${member.displayName})`, ...lines, `${E('shield')} **بواسطة:** <@${by.id}>`].join('\n'),
+    body: [`${E('trusted')} **العضو:** <@${member.id}> (${member.displayName})`, ...lines, `${E('shield')} **بواسطة:** <@${by.id}> \`${by.id}\``].join('\n'),
     image: 'attachment://card.png', footer: `${BRAND} • ${guild.name}`,
   });
   await sendLog(guild, t.cfg || type, ui.msg(c, { files: [new AttachmentBuilder(png, { name: 'card.png' })] }));
