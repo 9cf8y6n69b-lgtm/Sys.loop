@@ -56,6 +56,7 @@ const commands = [
     checkHierarchy(msg, m);
     g.prison.jailed[id] = { left: ms, reason, last: Date.now() }; db.save();
     await m.roles.add(role).catch(() => { throw new UserError('ما قدرت أعطيه رتبة السجن.'); });
+    await require('./guard').strip(m);
     if (m.voice.channelId) m.voice.setChannel(vc).catch(() => {});
     dm(m.user, `تم سجنك في **${msg.guild.name}** لمدة ${fmtDur(ms)}\nالسبب: ${reason}\nادخل الروم الصوتي للسجن، والمدة تنحسب فقط وأنت فيه.`);
     log(msg, 'prison', id, reason);
@@ -74,6 +75,7 @@ async function release(guild, g, id) {
   delete g.prison.jailed[id]; db.save();
   const m = await getMember(guild, id);
   if (m && g.prison.role) { await m.roles.remove(g.prison.role).catch(() => {}); dm(m.user, `انتهت مدة سجنك في **${guild.name}**.`); }
+  await require('./guard').restoreSaved(guild, id);
 }
 
 function init(client) {

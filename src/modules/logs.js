@@ -1,6 +1,6 @@
-const { AuditLogEvent: AE } = require('discord.js');
+const { AuditLogEvent: AE, ChannelType: CT, PermissionFlagsBits: P } = require('discord.js');
 const db = require('../db');
-const { card, usage, UserError, findChannel, send } = require('../utils');
+const { card, usage, UserError, findChannel, send, owners } = require('../utils');
 
 const TYPES = {
   ban: 'حظر عضو', unban: 'فك حظر', kick: 'طرد عضو', timeout: 'تايم أوت (إعطاء/فك)', command: 'استخدام أمر إشراف', warn: 'تحذير', automod: 'مخالفة الحماية',
@@ -28,7 +28,41 @@ async function who(guild, type, targetId) {
 const U = u => u ? `<@${u.id}> (\`${u.id}\`)` : 'غير معروف';
 const permSig = c => JSON.stringify([...c.permissionOverwrites.cache.values()].map(x => [x.id, x.allow.bitfield.toString(), x.deny.bitfield.toString()]).sort());
 
+// رومات اللوقات: اسم الروم -> الأنواع اللي تروح له
+const LOG_ROOMS = {
+  'mod-logs': ['ban', 'unban', 'kick', 'timeout', 'warn', 'automod', 'command'],
+  'message-logs': ['msgDelete', 'imgDelete', 'msgEdit'],
+  'member-logs': ['join', 'leave', 'nick'],
+  'role-logs': ['roleCreate', 'roleDelete', 'roleUpdate', 'roleAdd', 'roleRemove'],
+  'channel-logs': ['channelCreate', 'channelDelete', 'channelPerms', 'thread'],
+  'voice-logs': ['voiceJoin', 'voiceLeave', 'voiceMove', 'voiceMute', 'voiceDeaf', 'tempRoom'],
+  'server-logs': ['guild', 'invite'],
+};
+
 const commands = [{
+  name: 'logs', aliases: ['رومات-اللوق'], category: 'logs', ownerOnly: true,
+  async run({ msg, g }) {
+    if (!owners.includes(msg.author.id)) throw new UserError('هذا الأمر لصاحب البوت فقط.');
+    const guild = msg.guild, all = guild.channels.cache;
+    const hidden = [
+      { id: guild.id, deny: [P.ViewChannel] },
+      { id: guild.members.me.id, allow: [P.ViewChannel, P.SendMessages] },
+    ];
+    try {
+      const cat = all.find(c => c.type === CT.GuildCategory && c.name === 'LOGS')
+        || await guild.channels.create({ name: 'LOGS', type: CT.GuildCategory, permissionOverwrites: hidden });
+      for (const [name, types] of Object.entries(LOG_ROOMS)) {
+        const ch = all.find(c => c.parentId === cat.id && c.name === name)
+          || await guild.channels.create({ name, type: CT.GuildText, parent: cat.id, permissionOverwrites: hidden });
+        types.forEach(t => { g.logs.types[t] = ch.id; });
+        db.save();
+      }
+    } catch (e) {
+      console.error('[logs setup]', e.message);
+      throw new UserError('ما قدرت أنشئ الرومات، تأكد إن البوت عنده صلاحية Administrator.');
+    }
+  },
+}, {
   name: 'setlog', aliases: ['لوق', 'تحديد-لوق'], category: 'settings',
   async run({ msg, args, g }) {
     const [t, c] = args;
