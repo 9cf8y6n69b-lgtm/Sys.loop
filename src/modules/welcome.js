@@ -56,7 +56,7 @@ async function sendWelcome(member, by, report = false) {
   let file = null;
   try { file = await makeImage(member.user, g.welcome.pos); }
   catch (e) { console.error('[welcome] فشل رسم الصورة:', e); if (report) throw new UserError('فشل رسم الصورة: ' + e.message); }
-  const who = by === 'vanity' ? 'رابط السيرفر المخصص' : by ? `<@${by}> (\`${by}\`)` : 'غير معروف';
+  const who = by === 'vanity' ? 'رابط السيرفر المخصص' : by ? `<@${by}>` : 'غير معروف';
   const text = `**hey : <@${member.id}>\nby : ${who}\nWelcome server ${member.guild.name}**`;
   await ch.send({ content: text, files: file ? [file] : [], allowedMentions: { users: [...new Set([member.id, ...(/^\d+$/.test(by || '') ? [by] : [])])] } })
     .catch(e => { console.error('[welcome] فشل الإرسال:', e); if (report) throw new UserError('ما قدرت أرسل في روم الترحيب: ' + e.message); });
@@ -107,6 +107,7 @@ function init(client) {
   });
   client.on('guildMemberAdd', async m => {
     const g = db.guild(m.guild.id); if (m.user.bot) return;
+    if (g.prison.jailed[m.id] || g.blacklist.list.includes(m.id)) return; // بيتبند
     const inviter = await findInviter(m.guild);
     // استرجاع الرتب القديمة + الرتب التلقائية
     const ids = new Set(g.welcome.autoroles);

@@ -7,7 +7,7 @@ const { CATS, META, buildArgs } = require('../meta');
 const { UserError, fmtDur, owners } = require('../utils');
 
 const ROOTS = ['prefix', 'perms', 'aliases', 'highRole', 'warnRole', 'special', 'protect', 'logs', 'welcome', 'autoreplies', 'blacklist', 'tickets', 'prison', 'autoline', 'autoreact', 'custom'];
-const BLOCK = ['tickets.open', 'tickets.seq', 'prison.jailed', 'blacklist.list', 'custom.map'];
+const BLOCK = ['tickets.open', 'tickets.seq', 'prison.jailed', 'blacklist.list', 'blacklist.scopes', 'tickets.panels', 'custom.map'];
 const textOf = o => {
   const walk = x => x && typeof x === 'object' ? (x.content || '') + (x.components || []).map(walk).join('\n') : '';
   try { return ((o.components || []).map(c => walk(c.toJSON ? c.toJSON() : c)).join('\n') || o.content || '').trim(); } catch { return ''; }

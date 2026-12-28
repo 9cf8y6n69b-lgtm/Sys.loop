@@ -3,13 +3,14 @@ const db = require('../db');
 const { card, usage, UserError, findChannel, send, owners } = require('../utils');
 
 const TYPES = {
-  ban: 'حظر عضو', unban: 'فك حظر', kick: 'طرد عضو', timeout: 'تايم أوت (إعطاء/فك)', command: 'استخدام أمر إشراف', warn: 'تحذير', automod: 'مخالفة الحماية',
+  ban: 'حظر عضو', unban: 'فك حظر', kick: 'طرد عضو', timeout: 'تايم أوت (إعطاء/فك)', command: 'استخدام أمر إشراف', warn: 'تحذير', automod: 'مخالفة الحماية', prison: 'السجن', blacklist: 'البلاك ليست',
   channelCreate: 'إنشاء روم', channelDelete: 'حذف روم', channelPerms: 'تعديل صلاحيات روم', thread: 'إنشاء ثريد',
   roleCreate: 'إنشاء رتبة', roleDelete: 'حذف رتبة', roleUpdate: 'تعديل رتبة', roleAdd: 'إعطاء رتبة', roleRemove: 'سحب رتبة',
   guild: 'تعديل السيرفر', invite: 'دعوات السيرفر', msgDelete: 'حذف رسالة', imgDelete: 'حذف صورة', msgEdit: 'تعديل رسالة',
   join: 'دخول عضو', leave: 'خروج عضو', nick: 'تغيير لقب', voiceJoin: 'دخول روم صوتي', voiceLeave: 'خروج من روم صوتي',
   voiceMove: 'تبديل روم صوتي', tempRoom: 'الرومات المؤقتة', voiceMute: 'ميوت صوتي', voiceDeaf: 'كتم/دفن صوتي',
 };
+const { punishLog, KINDS } = require('./punishlog');
 const isImg = a => a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(a.name || '');
 
 async function L(guild, type, title, text, media = []) {
@@ -38,7 +39,7 @@ const permSig = c => JSON.stringify([...c.permissionOverwrites.cache.values()].m
 
 // رومات اللوقات: اسم الروم -> الأنواع اللي تروح له
 const LOG_ROOMS = {
-  'mod-logs': ['ban', 'unban', 'kick', 'timeout', 'warn', 'automod', 'command'],
+  'mod-logs': ['ban', 'unban', 'kick', 'timeout', 'warn', 'automod', 'command', 'prison', 'blacklist'],
   'message-logs': ['msgDelete', 'imgDelete', 'msgEdit'],
   'member-logs': ['join', 'leave', 'nick'],
   'role-logs': ['roleCreate', 'roleDelete', 'roleUpdate', 'roleAdd', 'roleRemove'],
@@ -87,8 +88,9 @@ const commands = [{
 }];
 
 function init(client) {
+  // اللي ينفذه البوت ينسجل من الأمر نفسه، وهنا اليدوي من ديسكورد
   client.on('guildBanAdd', async b => { const w = await who(b.guild, AE.MemberBanAdd, b.user.id);
-    L(b.guild, 'ban', 'حظر عضو', `العضو: ${U(b.user)}\nبواسطة: ${U(w?.by)}\nالسبب: ${w?.reason || b.reason || 'بدون'}`); });
+    if (w?.by.id !== client.user.id) punishLog(b.guild, 'ban', { targetId: b.user.id, modId: w?.by.id, reason: w?.reason || b.reason }); });
   client.on('guildBanRemove', async b => { const w = await who(b.guild, AE.MemberBanRemove, b.user.id);
     L(b.guild, 'unban', 'فك حظر', `العضو: ${U(b.user)}\nبواسطة: ${U(w?.by)}\nالسبب: ${w?.reason || 'بدون'}`); });
   client.on('guildMemberAdd', m => L(m.guild, 'join', 'دخول عضو', `${U(m.user)}\nإنشاء الحساب: <t:${Math.floor(m.user.createdTimestamp / 1e3)}:R>`));
@@ -101,8 +103,9 @@ function init(client) {
     if (o.partial) return;
     if (o.nickname !== n.nickname) L(n.guild, 'nick', 'تغيير لقب', `${U(n.user)}\nقبل: ${o.nickname || 'لا يوجد'}\nبعد: ${n.nickname || 'لا يوجد'}`);
     if (o.communicationDisabledUntilTimestamp !== n.communicationDisabledUntilTimestamp) {
-      const on = n.communicationDisabledUntilTimestamp > Date.now(), w = await who(n.guild, AE.MemberUpdate, n.id);
-      L(n.guild, 'timeout', on ? 'إعطاء تايم أوت' : 'فك تايم أوت', `العضو: ${U(n.user)}\nبواسطة: ${U(w?.by)}${on ? `\nينتهي: <t:${Math.floor(n.communicationDisabledUntilTimestamp / 1e3)}:R>` : ''}\nالسبب: ${w?.reason || 'بدون'}`);
+      const until = n.communicationDisabledUntilTimestamp, on = until > Date.now(), w = await who(n.guild, AE.MemberUpdate, n.id);
+      if (!on) L(n.guild, 'timeout', 'فك تايم أوت', `العضو: ${U(n.user)}\nبواسطة: ${U(w?.by)}`);
+      else if (w?.by.id !== client.user.id) punishLog(n.guild, 'timeout', { targetId: n.id, modId: w?.by.id, reason: w?.reason, ms: until - Date.now() });
     }
     const add = n.roles.cache.filter(r => !o.roles.cache.has(r.id)), rem = o.roles.cache.filter(r => !n.roles.cache.has(r.id));
     if (add.size || rem.size) {
@@ -139,7 +142,7 @@ function init(client) {
   client.on('inviteDelete', i => i.guild && L(i.guild, 'invite', 'حذف دعوة', `الكود: \`${i.code}\``));
   client.on('cmdUsed', e => L(e.guild, 'command', 'استخدام أمر إشراف', `المستخدم: ${U(e.user)}\nالأمر: \`${e.cmd}\`\nالروم: <#${e.channel.id}>\n${e.args ? `المدخلات: ${e.args.slice(0, 300)}` : ''}`));
   client.on('modAction', e => {
-    if (e.type === 'warn') L(e.guild, 'warn', 'تحذير', `العضو: ${U({ id: e.targetId })}\nبواسطة: ${U({ id: e.modId })}\nالسبب: ${e.reason}`);
+    if (KINDS[e.type]) punishLog(e.guild, e.type, e);
     if (e.type === 'automod') L(e.guild, 'automod', 'مخالفة الحماية', `العضو: ${U({ id: e.targetId })}\nالسبب: ${e.reason}`);
   });
 }

@@ -1,9 +1,40 @@
 const db = require('../db');
-const { UserError, usage, getMember, idOf, findRole, parseDuration, fmtDur, checkHierarchy, applyOverwrite, dm, send, log, isHigh } = require('../utils');
+const { UserError, usage, getMember, idOf, findRole, parseDuration, fmtDur, checkHierarchy, applyOverwrite, dm, send, log, isHigh, sleep } = require('../utils');
 const { PermissionFlagsBits: P } = require('discord.js');
 
 const BL_DENY = { ViewChannel: false, Connect: false, SendMessages: false };
 const roleOf = (guild, id) => guild.roles.cache.get(id);
+
+const SCOPE = { tickets: 'التكت', voice: 'الفويسات', server: 'السيرفر' };
+// المسجلين قبل التحديث يعتبرون بلاك ليست من السيرفر
+const scopesOf = (g, id) => g.blacklist.list.includes(id) ? g.blacklist.scopes?.[id] || ['server'] : [];
+function forget(g, id) {
+  g.blacklist.list = g.blacklist.list.filter(x => x !== id); delete g.blacklist.scopes?.[id]; db.save();
+}
+// رومات لوحة التكت (واللوحات القديمة ندورها في آخر الرسائل)
+async function panels(guild, g) {
+  const saved = (g.tickets.panels ||= []);
+  if (!saved.length) {
+    for (const ch of guild.channels.cache.values()) {
+      if (!ch.isTextBased() || ch.isThread() || !ch.viewable) continue;
+      const ms = await ch.messages.fetch({ limit: 20 }).catch(() => null);
+      if (ms?.some(m => m.author.id === guild.client.user.id && m.components.some(r => r.components?.some(c => c.customId?.startsWith('tk:open'))))) saved.push(ch.id);
+    }
+    db.save();
+  }
+  return saved.map(id => guild.channels.cache.get(id)).filter(Boolean);
+}
+// صلاحية خاصة بالعضو نفسه عشان ما تغلبها صلاحيات رتبه
+async function hide(guild, g, id, scope, undo) {
+  const list = scope === 'tickets' ? await panels(guild, g)
+    : [...guild.channels.cache.values()].filter(c => !c.isThread() && (scope === 'server' || c.isVoiceBased()));
+  // false = منع، null = إرجاع الوضع الطبيعي
+  const v = undo ? null : false;
+  for (const ch of list) {
+    await ch.permissionOverwrites.edit(id, { ViewChannel: v, Connect: v, SendMessages: v }).catch(e => console.error('[blacklist]', ch.name, e.message));
+    await sleep(250);
+  }
+}
 
 const commands = [
   // ---------- البلاك ليست ----------
@@ -14,23 +45,28 @@ const commands = [
     await applyOverwrite(msg.guild, role, BL_DENY);
   } },
   { name: 'blacklist', aliases: ['بلاك-ليست', 'بلاك'], category: 'admin', async run({ msg, args, g }) {
-    const id = idOf(args[0]); const role = roleOf(msg.guild, g.blacklist.role);
+    const id = idOf(args[0]), reason = args.slice(1).join(' ');
     if (!id) throw usage(g, 'blacklist <@العضو> [السبب]');
-    if (!role) throw new UserError(`جهز الرتبة أول بالأمر ${g.prefix}setblacklist`);
     const m = await getMember(msg.guild, id); if (!m) throw new UserError('ما لقيت العضو.');
     if (g.blacklist.exemptUsers.includes(id) || m.roles.cache.some(r => g.blacklist.exemptRoles.includes(r.id))) throw new UserError('العضو معفي من البلاك ليست.');
     checkHierarchy(msg, m);
+    const scope = msg.scope || (msg.id === 'dash' ? 'server' : null);
+    if (!scope) { await require('./banmenu').ask(msg, id, 'bl', reason); return { silent: true }; }
+    const had = scopesOf(g, id);
+    (g.blacklist.scopes ||= {})[id] = [...new Set([...had, scope])];
     if (!g.blacklist.list.includes(id)) g.blacklist.list.push(id); db.save();
-    await m.roles.add(role).catch(() => { throw new UserError('ما قدرت أعطيه رتبة البلاك ليست.'); });
-    if (m.voice.channelId) m.voice.disconnect().catch(() => {});
-    dm(m.user, `تم إضافتك للبلاك ليست في **${msg.guild.name}**${args[1] ? `\nالسبب: ${args.slice(1).join(' ')}` : ''}`);
-    log(msg, 'blacklist', id, args.slice(1).join(' '));
+    if (scope !== 'tickets' && m.voice.channelId) m.voice.disconnect().catch(() => {});
+    dm(m.user, `تم إضافتك للبلاك ليست (${SCOPE[scope]}) في **${msg.guild.name}**${reason ? `\nالسبب: ${reason}` : ''}`);
+    log(msg, 'blacklist', id, reason, { scope: SCOPE[scope] });
+    await hide(msg.guild, g, id, scope, false);
   } },
   { name: 'unblacklist', aliases: ['فك-بلاك-ليست', 'فك-بلاك'], category: 'admin', async run({ msg, args, g }) {
     const id = idOf(args[0]); if (!id) throw usage(g, 'unblacklist <@العضو>');
     if (!g.blacklist.list.includes(id)) throw new UserError('العضو مو في البلاك ليست.');
-    g.blacklist.list = g.blacklist.list.filter(x => x !== id); db.save();
+    const scopes = scopesOf(g, id);
+    forget(g, id);
     const m = await getMember(msg.guild, id); if (m && g.blacklist.role) await m.roles.remove(g.blacklist.role).catch(() => {});
+    for (const s of scopes) await hide(msg.guild, g, id, s, true);
   } },
   { name: 'blexempt', aliases: ['اعفاء-بلاك-ليست'], category: 'admin', async run({ msg, args, g }) {
     const id = idOf(args[0]), r = findRole(msg.guild, args.join(' '));
@@ -59,7 +95,7 @@ const commands = [
     await require('./guard').strip(m);
     if (m.voice.channelId) m.voice.setChannel(vc).catch(() => {});
     dm(m.user, `تم سجنك في **${msg.guild.name}** لمدة ${fmtDur(ms)}\nالسبب: ${reason}\nادخل الروم الصوتي للسجن، والمدة تنحسب فقط وأنت فيه.`);
-    log(msg, 'prison', id, reason);
+    log(msg, 'prison', id, reason, { ms });
   } },
   { name: 'unprison', aliases: ['فك-سجن'], category: 'admin', async run({ msg, args, g }) {
     const id = idOf(args[0]); if (!id || !g.prison.jailed[id]) throw new UserError('العضو مو مسجون.');
@@ -82,19 +118,32 @@ function init(client) {
   // رومات جديدة تنخفي عن البلاك ليست والسجن
   client.on('channelCreate', async c => {
     if (!c.guild || c.isThread()) return; const g = db.guild(c.guild.id);
-    for (const id of [g.blacklist.role, g.prison.role]) { const r = id && c.guild.roles.cache.get(id); if (r) await c.permissionOverwrites.edit(r, BL_DENY).catch(() => {}); }
+    const r = g.prison.role && c.guild.roles.cache.get(g.prison.role);
+    if (r) await c.permissionOverwrites.edit(r, BL_DENY).catch(() => {});
+    for (const id of g.blacklist.list) {
+      const s = scopesOf(g, id);
+      if (s.includes('server') || (s.includes('voice') && c.isVoiceBased())) await c.permissionOverwrites.edit(id, BL_DENY).catch(() => {});
+    }
   });
-  // رجوع الرتبة اذا طلع ودخل او انسحبت بالغلط
-  const reapply = async m => {
+  // رجوع رتبة السجن اذا انسحبت بالغلط
+  client.on('guildMemberUpdate', async (o, m) => {
     const g = db.guild(m.guild.id);
-    if (g.blacklist.list.includes(m.id) && g.blacklist.role && !m.roles.cache.has(g.blacklist.role)) await m.roles.add(g.blacklist.role).catch(() => {});
     if (g.prison.jailed[m.id] && g.prison.role && !m.roles.cache.has(g.prison.role)) await m.roles.add(g.prison.role).catch(() => {});
-  };
-  client.on('guildMemberAdd', reapply);
-  client.on('guildMemberUpdate', (o, n) => reapply(n));
+  });
+  // طلع ورجع وهو مسجون أو بلاك ليست: باند نهائي
+  client.on('guildMemberAdd', async m => {
+    const g = db.guild(m.guild.id), jailed = !!g.prison.jailed[m.id];
+    if (!jailed && !g.blacklist.list.includes(m.id)) return;
+    const reason = `طلع من السيرفر ورجع وعليه ${jailed ? 'سجن' : 'بلاك ليست'}`;
+    await dm(m.user, `تم حظرك نهائياً من **${m.guild.name}**\nالسبب: ${reason}`);
+    try { await m.guild.members.ban(m.id, { reason }); }
+    catch (e) { console.error('[rejoin ban]', e.message); if (jailed && g.prison.role) await m.roles.add(g.prison.role).catch(() => {}); return; }
+    delete g.prison.jailed[m.id]; delete g.guardSaved?.[m.id]; forget(g, m.id);
+    client.emit('modAction', { guild: m.guild, type: 'ban', modId: client.user.id, targetId: m.id, reason });
+  });
   client.on('voiceStateUpdate', (o, n) => {
-    const g = db.guild(n.guild.id);
-    if (n.channelId && g.blacklist.list.includes(n.id)) n.disconnect().catch(() => {});
+    const g = db.guild(n.guild.id), s = scopesOf(g, n.id);
+    if (n.channelId && (s.includes('voice') || s.includes('server'))) n.disconnect().catch(() => {});
     if (g.prison.jailed[n.id]) g.prison.jailed[n.id].last = Date.now(); // لا يحسب وقت خارج الروم
   });
   // مؤقت السجن: يحسب فقط وهو داخل روم السجن

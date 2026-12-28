@@ -49,6 +49,7 @@ async function openTicket(i, catId) {
   if (!T.requests || !i.guild.channels.cache.get(T.requests)) return i.reply(eph('روم طلبات التكت ما انحدد.'));
   const ex = Object.entries(T.open).find(([, t]) => t.owner === i.user.id);
   if (ex && i.guild.channels.cache.get(ex[0])) return i.reply(eph(`عندك تكت مفتوح: <#${ex[0]}>`));
+  if (g.blacklist.scopes?.[i.user.id]?.some(s => s !== 'voice') || (g.blacklist.list.includes(i.user.id) && !g.blacklist.scopes?.[i.user.id])) return i.reply(eph('أنت بلاك ليست من التكت.'));
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   const num = ++T.seq;
   const ch = await i.guild.channels.create({
@@ -157,6 +158,8 @@ const commands = [
       comp = [row(sel)];
     }
     await ch.send({ files: [tkImg(g, 'panelImage', 'ticket-cover.png', 'ticket.png')], components: comp });
+    if (!(T.panels ||= []).includes(ch.id)) T.panels.push(ch.id); db.save();
+    for (const [id, s] of Object.entries(g.blacklist.scopes || {})) if (s.includes('tickets')) await ch.permissionOverwrites.edit(id, { ViewChannel: false }).catch(() => {});
   } },
   { name: 'ticketcat', aliases: ['قسم-تكت'], category: 'tickets', async run({ msg, args, g }) {
     const T = g.tickets, op = args[0], rest = args.slice(1).join(' ');

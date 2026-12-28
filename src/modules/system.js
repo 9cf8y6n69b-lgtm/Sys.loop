@@ -11,6 +11,8 @@ const TYPES = { playing: ActivityType.Playing, streaming: ActivityType.Streaming
 const AR = { لعب: 'playing', بث: 'streaming', مشاهدة: 'watching', استماع: 'listening', منافسة: 'competing' };
 
 function applyStatus(client) {
+  // الحالة المطلوبة: بث Server Loop (تتغير بعدها بـ setstatus)
+  if (!db.global().loopStatus) { db.global().status = { type: 'streaming', text: 'Server Loop', url: 'https://www.twitch.tv/discord' }; db.global().loopStatus = true; db.save(); }
   const s = db.global().status;
   const activities = s ? [{ name: s.text, type: TYPES[s.type], ...(s.type === 'streaming' && s.url ? { url: s.url } : {}) }] : [];
   client.user?.setPresence({ status: 'online', activities });
@@ -114,15 +116,20 @@ const commands = [
     let n = 0; for (const e of found) { if (await msg.guild.emojis.create({ attachment: e.url, name: e.name.length < 2 ? e.name + '_' : e.name }).then(() => 1).catch(() => 0)) n++; }
     if (!n) throw new UserError('ما قدرت أضيف الايموجي (السيرفر ممتلئ أو الملف غير صالح).');
   } },
-  { name: 'backup', ownerOnly: true, aliases: ['نسخة-احتياطية'], category: 'settings', async run({ msg, client }) {
+  { name: 'backup', ownerOnly: true, aliases: ['نسخة-احتياطية'], category: 'settings', async run({ msg, args, g, client }) {
     if (msg.author.id !== OWNER_ID) throw new UserError('هذا الأمر لمالك البوت فقط.');
-    const ch = await backupCh(client);
-    if (!ch) throw new UserError('افتح خاصك للبوت عشان أرسل النسخة.'); const z = new AdmZip();
-    z.addLocalFolder(path.join(ROOT, 'src'), 'src'); z.addLocalFolder(path.join(ROOT, 'assets'), 'assets');
-    for (const f of ['package.json', '.env.example', 'README.md']) if (fs.existsSync(path.join(ROOT, f))) z.addLocalFile(path.join(ROOT, f));
-    if (fs.existsSync(db.FILE)) z.addLocalFile(db.FILE, 'data');
-    await ch.send({ content: 'نسخة كاملة: نظام البوت + الإعدادات', files: [new AttachmentBuilder(z.toBuffer(), { name: `bot-backup-${new Date().toISOString().slice(0, 10)}.zip` })] });
-    await pushDb(client);
+    const ch = args[0] ? findChannel(msg.guild, args[0]) : await backupCh(client);
+    if (!ch) throw args[0] ? usage(g, 'backup <#الروم>') : new UserError('افتح خاصك للبوت عشان أرسل النسخة.');
+    // ملف واحد فيه كل شيء
+    const z = new AdmZip(), server = await snapshot(client).catch(() => null);
+    for (const f of fs.readdirSync(ROOT, { withFileTypes: true })) {
+      if (['node_modules', '.env', '.git'].includes(f.name) || f.name.endsWith('.zip')) continue;
+      const p = path.join(ROOT, f.name);
+      if (f.isDirectory()) z.addLocalFolder(p, f.name); else z.addLocalFile(p);
+    }
+    if (server) z.addFile('data/server-backup.json', server);
+    await ch.send({ content: 'نسخة كاملة', files: [new AttachmentBuilder(z.toBuffer(), { name: `bot-backup-${new Date().toISOString().slice(0, 10)}.zip` })] })
+      .catch(e => { throw new UserError('ما قدرت أرسل النسخة: ' + e.message); });
   } },
   { name: 'restore', ownerOnly: true, aliases: ['استرجاع'], category: 'settings', async run({ msg, client }) {
     if (msg.author.id !== OWNER_ID) throw new UserError('هذا الأمر لمالك البوت فقط.');

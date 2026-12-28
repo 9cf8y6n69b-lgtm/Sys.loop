@@ -51,7 +51,7 @@ async function onRename(oldC, newC) {
   await strip(m);
   if (m.voice.channelId) m.voice.setChannel(g.prison.voice).catch(() => {});
   dm(m.user, `انسجنت في **${newC.guild.name}** لمدة ${fmtDur(g.renameGuard.ms)} لأنك غيرت اسم روم مؤقت وأنت مو موثق فيه.`);
-  newC.client.emit('modAction', { guild: newC.guild, type: 'prison', modId: newC.client.user.id, targetId: id, reason: 'تغيير اسم روم مؤقت بدون توثيق' });
+  newC.client.emit('modAction', { guild: newC.guild, type: 'prison', ms: g.renameGuard.ms, modId: newC.client.user.id, targetId: id, reason: 'تغيير اسم روم مؤقت بدون توثيق' });
 }
 
 // ---------- لوق سحب الرتب ----------
