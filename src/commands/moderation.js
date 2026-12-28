@@ -38,7 +38,7 @@ module.exports = [
     checkHierarchy(msg, m);
     await m.timeout(ms, `${msg.author.tag} | ${reason}`).catch(() => { throw new UserError('ما قدرت أعطيه تايم أوت.'); });
     await dm(m.user, `أخذت تايم أوت في **${msg.guild.name}** لمدة ${args[1]}\nالسبب: ${reason}`);
-    log(msg, 'timeout', id, reason, { duration: args[1] });
+    log(msg, 'timeout', id, reason, { ms });
   } },
   { name: 'untimeout', aliases: ['فك-تايم', 'فكتايم'], category: A, async run({ msg, args, g }) {
     const { id, reason, m } = await target(msg, g, args, 'untimeout <@العضو> [السبب]');
