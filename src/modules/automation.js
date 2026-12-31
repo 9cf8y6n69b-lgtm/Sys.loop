@@ -1,14 +1,20 @@
-const path = require('path');
+const path = require('path'), fs = require('fs');
 const db = require('../db');
-const { usage, UserError, findChannel, send, imgFile } = require('../utils');
+const { usage, UserError, findChannel, send, imgFile, ASSETS } = require('../utils');
 
 const norm = s => s.toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
 const cool = new Map();
 const isImg = a => a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(a.name || '');
 const tog = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); return i < 0; };
 const lineFile = g => {
-  const a = g.autoline;
-  if (a.preset === 'custom' && a.image) return imgFile(a.image, 'line.png');
+  const { preset, image } = g.autoline;
+  if (preset === 'custom' && image) {
+    const ext = path.extname(image.split('?')[0]) || '.png';
+    // روابط ديسكورد تنتهي صلاحيتها، فما نعتمد عليها
+    const expiring = /(cdn|media)\.discordapp\.(com|net)/.test(image);
+    const found = /^https?:/.test(image) ? !expiring : fs.existsSync(path.join(ASSETS, image));
+    if (found) return imgFile(image, 'line' + ext);
+  }
   return imgFile('divider.gif', 'line.gif');
 };
 
@@ -33,11 +39,16 @@ const commands = [
     const c = findChannel(msg.guild, args[0]); if (!c) throw usage(g, 'autoline <#روم>   (مرة تفعل ومرة تعطل)');
     tog(g.autoline.channels, c.id); db.save();
   } },
-  { name: 'setline', aliases: ['صورة-الخط'], category: 'auto', async run({ args, g }) {
-    if (args[0] === 'default') { g.autoline.preset = 'divider'; g.autoline.image = ''; }
-    else if (/^https?:\/\//.test(args[0] || '')) { g.autoline.image = args[0]; g.autoline.preset = 'custom'; }
-    else throw usage(g, 'setline <رابط الصورة|default>');
-    db.save();
+  { name: 'setline', aliases: ['صورة-الخط'], category: 'auto', async run({ msg, args, g }) {
+    const url = msg.attachments?.find(isImg)?.url || args[0];
+    if (url === 'default') { g.autoline.preset = 'divider'; g.autoline.image = ''; db.save(); return; }
+    if (!/^https?:\/\//.test(url || '')) throw usage(g, 'setline <صورة مرفقة|رابط|default>');
+    const res = await fetch(url).catch(() => null);
+    const type = res?.headers.get('content-type') || '';
+    if (!res?.ok || !type.startsWith('image/')) throw new UserError('الرابط ما هو صورة أو انتهت صلاحيته.');
+    const name = 'custom-line-' + msg.guildId + '.' + type.split('/')[1].split(/[;+]/)[0];
+    fs.writeFileSync(path.join(ASSETS, name), Buffer.from(await res.arrayBuffer()));
+    g.autoline.image = name; g.autoline.preset = 'custom'; db.save();
   } },
   { name: 'autoreact', aliases: ['رياكشن-تلقائي'], category: 'auto', async run({ msg, args, g }) {
     const c = findChannel(msg.guild, args[0]); if (!c) throw usage(g, 'autoreact <#روم> <text|image|all> <الايموجيات...>   — أو autoreact <#روم> off');
