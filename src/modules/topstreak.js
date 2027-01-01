@@ -10,7 +10,7 @@ const { drawTop, standing } = require('./topboard');
 const { AttachmentBuilder } = require('discord.js');
 const TABS = [['streak', 'ستريك'], ['voice', 'فويس'], ['chat', 'شات'], ['points', 'نقاط']];
 const topRow = () => row(...TABS.map(([k, label]) => btn(`st:top:${k}`, label)), btn('st:top:me', 'تفاعلي'));
-const topFile = async (guild, g, cat) => ({ files: [new AttachmentBuilder(await drawTop(guild, g, cat), { name: 'top.png' })], components: [topRow()], attachments: [] });
+const topFile = async (guild, g, cat, note) => ({ files: [new AttachmentBuilder(await drawTop(guild, g, cat, note), { name: 'top.png' })], components: [topRow()], attachments: [] });
 // تحديث صورة التوب كل دقيقتين
 async function refresh(client) {
   for (const guild of client.guilds.cache.values()) {
@@ -31,8 +31,11 @@ const restoreRow = id => row(btn(`st:restore:${id}`, 'استرجاع الستر�
 
 const commands = [
   { name: 'top', aliases: ['توب'], category: 'info', public: true, async run({ msg, g }) {
-    const file = await topFile(msg.guild, g); delete file.attachments;
-    const sent = await msg.channel.send(file);
+    let sent;
+    try {
+      const file = await topFile(msg.guild, g); delete file.attachments;
+      sent = await msg.channel.send(file);
+    } catch (e) { console.error('[top]', e); throw new UserError('ما قدرت أرسل التوب: ' + e.message); }
     // الصورة اللي تتحدث تلقائي هي اللي يرسلها الإداري
     if (isHigh(msg.member, g) || msg.member.permissions.has('Administrator')) { g.topMsg = { c: sent.channelId, m: sent.id }; db.save(); msg.delete?.().catch(() => {}); }
     return { silent: true };
@@ -93,7 +96,7 @@ async function interaction(i) {
     }
     if (!TABS.some(([k]) => k === cat)) return true;
     await i.deferReply({ flags: 64 });
-    await i.editReply({ files: (await topFile(i.guild, g, cat)).files });
+    await i.editReply({ files: (await topFile(i.guild, g, cat, '')).files });
     return true;
   }
   if (!id.startsWith('st:restore:')) return false;
