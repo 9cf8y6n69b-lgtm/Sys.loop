@@ -23,7 +23,7 @@ const defaults = () => ({
     imgmulti: { on: false }, exemptRoles: [], exemptChannels: [],
   },
   logs: { all: null, types: {} },
-  welcome: { channel: null, pos: { x: 194, y: 305, size: 292 }, dm: '', autoroles: [], restore: true },
+  welcome: { channel: null, pos: { x: 194, y: 305, size: 292 }, dm: '', autoroles: [] },
   autoreplies: [],
   blacklist: { role: null, list: [], exemptUsers: [], exemptRoles: [] },
   tickets: { mode: 'select', category: null, requests: null, log: null, seq: 0, cats: [], transfers: [], staffRoles: [], open: {}, panelImage: '', insideImage: '', requestImage: '' },
