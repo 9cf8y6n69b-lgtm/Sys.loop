@@ -131,17 +131,6 @@ function init(client) {
     const g = db.guild(m.guild.id);
     if (g.prison.jailed[m.id] && g.prison.role && !m.roles.cache.has(g.prison.role)) await m.roles.add(g.prison.role).catch(() => {});
   });
-  // طلع ورجع وهو مسجون أو بلاك ليست: باند نهائي
-  client.on('guildMemberAdd', async m => {
-    const g = db.guild(m.guild.id), jailed = !!g.prison.jailed[m.id];
-    if (!jailed && !g.blacklist.list.includes(m.id)) return;
-    const reason = `طلع من السيرفر ورجع وعليه ${jailed ? 'سجن' : 'بلاك ليست'}`;
-    await dm(m.user, `تم حظرك نهائياً من **${m.guild.name}**\nالسبب: ${reason}`);
-    try { await m.guild.members.ban(m.id, { reason }); }
-    catch (e) { console.error('[rejoin ban]', e.message); if (jailed && g.prison.role) await m.roles.add(g.prison.role).catch(() => {}); return; }
-    delete g.prison.jailed[m.id]; delete g.guardSaved?.[m.id]; forget(g, m.id);
-    client.emit('modAction', { guild: m.guild, type: 'ban', modId: client.user.id, targetId: m.id, reason });
-  });
   client.on('voiceStateUpdate', (o, n) => {
     const g = db.guild(n.guild.id), s = scopesOf(g, n.id);
     if (n.channelId && (s.includes('voice') || s.includes('server'))) n.disconnect().catch(() => {});

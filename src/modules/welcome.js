@@ -9,11 +9,14 @@ const gone = new Map();    // دعوات انحذفت للتو (دعوة الا�
 const queue = new Map();   // دخول عدة أعضاء بنفس اللحظة
 const info = i => ({ uses: i.uses || 0, max: i.maxUses || 0, by: i.inviterId });
 async function snapshot(guild) {
+  const prev = invites.get(guild.id)?.get('vanity');
   const list = await guild.invites.fetch({ cache: false });
   const map = new Map(list.map(i => [i.code, info(i)]));
   if (guild.vanityURLCode) {
     const v = await guild.fetchVanityData().catch(() => null);
+    // لو فشل الجلب نخلي آخر عدد معروف، عشان ما ينحسب الدخول التالي على الرابط المخصص بالغلط
     if (v) map.set('vanity', { uses: v.uses, max: 0, by: 'vanity' });
+    else if (prev) map.set('vanity', prev);
   }
   return map;
 }
@@ -21,16 +24,20 @@ async function cacheInvites(guild) {
   try { invites.set(guild.id, await snapshot(guild)); }
   catch (e) { console.error('[invites] تأكد من صلاحية Manage Server:', e.message); }
 }
-async function detect(guild) {
+async function detect(guild, retry = true) {
   try {
     const old = invites.get(guild.id), cur = await snapshot(guild);
-    invites.set(guild.id, cur);
-    if (!old) return null;
-    for (const [code, i] of cur) if (i.uses > (old.get(code)?.uses || 0)) return i.by || null;
+    if (!old) { invites.set(guild.id, cur); return null; }
+    // الدعوات الشخصية أولاً
+    for (const [code, i] of cur) if (code !== 'vanity' && i.uses > (old.get(code)?.uses || 0)) { invites.set(guild.id, cur); return i.by || null; }
     const lost = [...old, ...(gone.get(guild.id) || [])]
-      .find(([code, i]) => !cur.has(code) && i.max && i.uses === i.max - 1);
-    gone.delete(guild.id);
-    return lost?.[1].by || null;
+      .find(([code, i]) => code !== 'vanity' && !cur.has(code) && i.max && i.uses === i.max - 1);
+    if (lost) { invites.set(guild.id, cur); gone.delete(guild.id); return lost[1].by || null; }
+    // ديسكورد أحياناً يتأخر بتحديث العداد: نعيد المحاولة مرة
+    if (retry) { await new Promise(r => setTimeout(r, 2000)); return detect(guild, false); }
+    invites.set(guild.id, cur);
+    // الرابط المخصص فقط اذا زاد عداده فعلاً
+    return old.has('vanity') && cur.get('vanity')?.uses > old.get('vanity').uses ? 'vanity' : null;
   } catch (e) { console.error('[invites]', e.message); return null; }
 }
 function findInviter(guild) {
@@ -100,19 +107,12 @@ function init(client) {
   });
   client.on('guildCreate', cacheInvites);
 
-  client.on('guildMemberRemove', m => {
-    if (m.user.bot) return;
-    const g = db.guild(m.guild.id), r = m.roles?.cache?.filter(x => x.id !== m.guild.id && !x.managed).map(x => x.id);
-    if (r?.length) { g.leftRoles[m.id] = r; db.save(); }
-  });
   client.on('guildMemberAdd', async m => {
     const g = db.guild(m.guild.id); if (m.user.bot) return;
-    if (g.prison.jailed[m.id] || g.blacklist.list.includes(m.id)) return; // بيتبند
+    // نحسب الداعي أول (حتى للي بيتبند) عشان عداد الدعوات يبقى صحيح
     const inviter = await findInviter(m.guild);
-    // استرجاع الرتب القديمة + الرتب التلقائية
-    const ids = new Set(g.welcome.autoroles);
-    if (g.welcome.restore && g.leftRoles[m.id]) { g.leftRoles[m.id].forEach(r => ids.add(r)); delete g.leftRoles[m.id]; db.save(); }
-    const add = [...ids].filter(id => roleOk(m.guild, id));
+    if (await require('./leavepunish').onJoin(m)) return; // تبند
+    const add = g.welcome.autoroles.filter(id => roleOk(m.guild, id));
     if (add.length) await m.roles.add(add).catch(() => {});
     if (g.welcome.dm) m.send(card(g.welcome.dm.replace(/{user}/g, `<@${m.id}>`).replace(/{server}/g, m.guild.name))).catch(() => {});
     sendWelcome(m, inviter);

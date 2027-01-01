@@ -6,14 +6,16 @@ const DAY = 864e5, FREE_EVERY = 30 * DAY;
 const day = (off = 0) => new Date(Date.now() + 3 * 36e5 + off * DAY).toISOString().slice(0, 10); // توقيت السعودية
 const store = g => (g.streak ||= { channel: null, users: {} });
 const userOf = (g, id) => (store(g).users[id] ||= { count: 0, best: 0, last: null, lost: null, freeAt: 0, reminded: null });
-const { drawTop } = require('./topboard');
+const { drawTop, standing } = require('./topboard');
 const { AttachmentBuilder } = require('discord.js');
-const topFile = async (guild, g) => ({ files: [new AttachmentBuilder(await drawTop(guild, g), { name: 'top.png' })], attachments: [] });
+const TABS = [['streak', 'ستريك'], ['voice', 'فويس'], ['chat', 'شات'], ['points', 'نقاط']];
+const topRow = () => row(...TABS.map(([k, label]) => btn(`st:top:${k}`, label)), btn('st:top:me', 'تفاعلي'));
+const topFile = async (guild, g, cat) => ({ files: [new AttachmentBuilder(await drawTop(guild, g, cat), { name: 'top.png' })], components: [topRow()], attachments: [] });
 // تحديث صورة التوب كل دقيقتين
 async function refresh(client) {
   for (const guild of client.guilds.cache.values()) {
     const g = db.guild(guild.id), t = g.topMsg; if (!t) continue;
-    try { await (await guild.channels.cache.get(t.c).messages.fetch(t.m)).edit(await topFile(guild, g)); }
+    try { await (await guild.channels.cache.get(t.c).messages.fetch(t.m)).edit(await topFile(guild, g, t.cat)); }
     catch (e) {
       if (e.code === 10008 || !guild.channels.cache.has(t.c)) { delete g.topMsg; db.save(); } // الرسالة انحذفت
       else console.error('[top]', e.message);
@@ -82,6 +84,18 @@ function init(client) {
 
 async function interaction(i) {
   const id = i.customId || '';
+  if (id.startsWith('st:top:')) {
+    const cat = id.split(':')[2], g = db.guild(i.guildId);
+    if (cat === 'me') {
+      const s = standing(g, i.user.id);
+      await i.reply(eph('### ترتيبك\n' + TABS.map(([k, label]) => `${label}: ${s[k] ? `**#${s[k].rank}** — ${s[k].value}` : 'ما عندك نشاط للحين'}`).join('\n')));
+      return true;
+    }
+    if (!TABS.some(([k]) => k === cat)) return true;
+    await i.deferReply({ flags: 64 });
+    await i.editReply({ files: (await topFile(i.guild, g, cat)).files });
+    return true;
+  }
   if (!id.startsWith('st:restore:')) return false;
   if (i.user.id !== id.split(':')[2]) { await i.reply(eph('هذا الزر مو لك.')); return true; }
   const u = userOf(db.guild(i.guildId), i.user.id);
